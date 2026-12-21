@@ -12,7 +12,7 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt pyinstaller
-      - run: pyinstaller --noconfirm --windowed --name PhotoSorter --icon icon.ico --add-data "ui;ui" --add-data "models;models" --collect-all mediapipe --collect-all webview app.py
+      - run: pyinstaller --noconfirm --windowed --name PhotoSorter --icon icon.ico --add-data "ui;ui" --add-data "models;models" --collect-all mediapipe --collect-all webview --collect-all pillow_heif app.py
       - name: 자가진단 (사진 분석이 윈도우에서 되는지)
         shell: pwsh
         run: |

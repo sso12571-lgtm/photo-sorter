@@ -3,3 +3,4 @@ opencv-python>=4.10
 pillow>=10.0
 mediapipe>=0.10.14
 pywebview>=5.0
+pillow-heif>=0.16

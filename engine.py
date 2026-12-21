@@ -20,6 +20,12 @@ import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
+try:  # 아이폰 HEIC 사진 읽기
+    from pillow_heif import register_heif_opener
+    register_heif_opener()
+except Exception:
+    pass
+
 # ---------------------------------------------------------------- 설정값
 ANALYZE_SIDE = 1600          # 분석용 이미지 긴 변
 MIN_FACE_PX = 36             # 이보다 작은 얼굴은 '얼굴 있음'으로만 치고 아이 구분엔 안 씀
