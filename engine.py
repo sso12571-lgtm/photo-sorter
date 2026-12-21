@@ -926,6 +926,8 @@ class Session:
                 else:   # 사진 정리 목록에서 아이에게 넣기
                     for pid in o["ids"]:
                         p = self.photos[pid]
+                        if p["status"] not in ("best", "check"):
+                            p["status"] = "best"   # 빠졌던 사진도 아이에게 넣으면 내보내기에 포함
                         free = [f for f in p["faces"] if f.get("subject") and f["label"] in (None, AMB)]
                         if free:
                             f = max(free, key=lambda f: f["px"])

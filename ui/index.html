@@ -295,6 +295,7 @@ function renderSide(){
   if (V.amb) h += `<div class="nav ${cur.kind==='cluster'&&cur.key==='amb'?'on':''}" data-cl="amb"><div class="ic">🤔</div><div class="nm">애매한 사진</div><span class="badge">직접 옮겨주세요</span><span class="ct">${V.amb}</span></div>`;
   h += vis.map(row).join('') || `<div class="hint" style="padding:0 8px">아직 찾은 아이가 없어요</div>`;
   h += `<h3>사진 정리</h3>`
+    + cat('all','📁','전체 사진', V.photos.length)
     + cat('check','⚠️','확인 필요 (핀 나감)', c.check, c.check?`<span class="badge">봐주세요</span>`:'')
     + cat('noface','🖼️','아이 없음', c.noface)
     + (c.out ? cat('out','🗑️','직접 뺀 사진', c.out) : '');
@@ -311,6 +312,12 @@ function renderSide(){
 
 function photoTags(p){
   const t=[];
+  if(cur.kind==='cat' && cur.key==='all'){
+    const kids=[...new Set(p.faces.map(f=>f.label).concat(p.manual||[]))].filter(isKid).map(k=>clusterName(V.clusters.find(c=>c.key===k)));
+    if(p.status==='dup') t.push('<span>빠진 컷</span>'); else if(p.status==='out') t.push('<span>뺀 사진</span>');
+    if(kids.length && kept(p)) t.push(`<span class="w">${esc(kids.slice(0,3).join(', '))}${kids.length>3?' 외':''}</span>`);
+    return t.join('');
+  }
   if(p.blurry) t.push(`<span class="b">핀 나감</span>`);
   if(p.gsize>1) t.push(`<span>비슷한 컷 ${p.gsize}장</span>`);
   if(!p.ok) t.push(`<span class="b" title="${esc(p.err||'')}">읽기 실패</span>`);
@@ -324,10 +331,11 @@ function renderMain(){
     const desc = {
       best:['베스트컷','비슷한 컷 중 주인공 핀이 제일 잘 맞은 한 장이에요. 두 번 클릭하면 비슷한 컷을 넘겨보면서 베스트를 바꿀 수 있어요.'],
       check:['확인 필요 (핀 나감)','주인공 핀이 안 맞았는데 비슷한 컷이 없어서 일단 남겨둔 사진이에요. 필요 없으면 빼고, 아이에게 넣을 수도 있어요.'],
+      all:['전체 사진','폴더에 있는 사진 전부예요. 비슷해서 빠진 컷도 여기 있어요. 놓친 사진은 골라서 "아이에게 넣기"를 누르거나 왼쪽 아이에게 끌어다 놓으면 그 아이 폴더로 들어가요.'],
       noface:['아이 없음','뒷모습, 작품, 교실 풍경처럼 누군지 정해지지 않은 사진이에요. 골라서 "아이에게 넣기"를 누르거나 왼쪽 아이에게 끌어다 놓으면 그 아이 폴더로 들어가요.'],
       out:['직접 뺀 사진','선생님이 뺀 사진이에요. 내보내지 않아요. 다시 넣으려면 골라서 "베스트로"를 눌러주세요.'],
     }[cur.key];
-    const ps = V.photos.filter(p => cur.key==='noface' ? (kept(p) && !hasKid(p) && !isPending(p)) : p.status===cur.key);
+    const ps = cur.key==='all' ? V.photos.slice() : V.photos.filter(p => cur.key==='noface' ? (kept(p) && !hasKid(p) && !isPending(p)) : p.status===cur.key);
     head = `<div class="top"><h2>${desc[0]} <span style="color:var(--sub);font-weight:400">${ps.length}장</span></h2></div><div class="desc">${desc[1]}</div>`;
     tileList = ps.map(p=>({k:'p'+p.id, pid:p.id}));
     body = ps.map(p=>`<div class="tile photo" draggable="true" data-k="p${p.id}"><img loading="lazy" src="/thumb?id=${p.id}&s=360"><div class="tags">${photoTags(p)}</div></div>`).join('');
