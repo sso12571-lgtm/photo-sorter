@@ -1,4 +1,4 @@
-﻿#define AppVer "0.3"
+﻿#define AppVer "0.4"
 [Setup]
 AppId={{6E7B2C1A-4F7D-4B8E-9C1A-3F5D7E9A1B2C}
 AppName=사진 분별기

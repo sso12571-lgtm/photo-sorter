@@ -152,10 +152,18 @@ class H(BaseHTTPRequestHandler):
             pid, size = int(q["id"]), int(q.get("s", 320))
             p = s.photos[pid]
 
+            hl = q.get("hl")
+
             def mk():
                 im = engine.load_image(p["path"], max_side=size)
+                if hl is not None and int(hl) < len(p["faces"]):
+                    x, y, w, h = p["faces"][int(hl)]["box"]
+                    W, Hh = im.size
+                    pad = 0.15
+                    ImageDraw.Draw(im).rectangle([(x - w * pad) * W, (y - h * pad) * Hh, (x + w * (1 + pad)) * W,
+                                                  (y + h * (1 + pad)) * Hh], outline=(255, 210, 60), width=3)
                 return jpeg_bytes(im)
-            return self._send(200, cached(("t", p["path"], size), mk), "image/jpeg", cache=True)
+            return self._send(200, cached(("t", p["path"], size, hl), mk), "image/jpeg", cache=True)
         if u.path == "/face":
             pid, fi, size = int(q["id"]), int(q["f"]), int(q.get("s", 160))
             p = s.photos[pid]

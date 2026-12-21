@@ -72,7 +72,8 @@ main{overflow:auto;position:relative}
 .namebox input{width:180px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--tile,170px),1fr));gap:10px;padding:16px 20px 110px}
 .tile{position:relative;border-radius:10px;overflow:hidden;background:var(--soft);cursor:pointer;border:3px solid transparent;aspect-ratio:1/1}
-.tile.photo{aspect-ratio:4/3}
+.tile.photo{aspect-ratio:1/1;background:#2b2a26}
+.tile.photo img{object-fit:contain}
 .tile img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
 .tile.sel{border-color:var(--sel)}
 .tile.sel::after{content:"✓";position:absolute;top:6px;right:6px;background:var(--sel);color:#fff;width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700}
@@ -253,7 +254,8 @@ async function openReview(){
 async function refresh(keepSel){
   const sc = $('#main').scrollTop;
   V = await api('/api/view');
-  if (cur.kind==='cluster' && !V.clusters.find(c=>c.key===cur.key)) cur={kind:'cat',key:'best'};
+  if (cur.kind==='cluster' && cur.key!=='amb' && !V.clusters.find(c=>c.key===cur.key)) cur={kind:'cat',key:'best'};
+  if (cur.kind==='cluster' && cur.key==='amb' && !V.amb) cur={kind:'cat',key:'best'};
   if (!keepSel) sel.clear();
   render();
   $('#main').scrollTop = sc;
@@ -277,6 +279,7 @@ function renderSide(){
       <div class="nm ${x.name?'':'unnamed'}">${esc(clusterName(x))}</div>
       ${x.unsure?`<span class="badge" title="확인이 필요한 사진">${x.unsure}</span>`:''}<span class="ct">${x.count}</span></div>`;
   let h = `<h3>아이들 (${named}/${vis.length}명 이름 붙임)</h3>`;
+  if (V.amb) h += `<div class="nav ${cur.kind==='cluster'&&cur.key==='amb'?'on':''}" data-cl="amb"><div class="ic">🤔</div><div class="nm">애매한 사진</div><span class="badge">직접 옮겨주세요</span><span class="ct">${V.amb}</span></div>`;
   h += vis.map(row).join('') || `<div class="hint" style="padding:0 8px">아직 찾은 아이가 없어요</div>`;
   h += `<h3>사진 정리</h3>`
     + cat('best','⭐','베스트컷', c.best)
@@ -317,13 +320,15 @@ function renderMain(){
     tileList = ps.map(p=>({k:'p'+p.id, pid:p.id}));
     body = ps.map(p=>`<div class="tile photo" data-k="p${p.id}"><img loading="lazy" src="/thumb?id=${p.id}&s=360"><div class="tags">${photoTags(p)}</div></div>`).join('');
   } else {
-    const c = V.clusters.find(x=>x.key===cur.key);
+    const isAmb = cur.key==='amb';
+    const c = isAmb ? {key:'amb', name:'애매한 사진', ignored:false, cover:null} : V.clusters.find(x=>x.key===cur.key);
     const fs=[];
     for(const p of V.photos){ if(!kept(p))continue; p.faces.forEach((f,fi)=>{ if(f.label===c.key) fs.push({p,f,fi}) }) }
     fs.sort((a,b)=> (a.f.sure-b.f.sure) || (a.p.id-b.p.id));
     const unsure = fs.filter(x=>!x.f.sure).length;
     const roster = V.clusters.filter(x=>x.name && x.key!==c.key);
-    head = `<div class="top">
+    head = isAmb ? `<div class="top"><h2>애매한 사진 <span style="color:var(--sub);font-weight:400">${fs.length}장</span></h2></div>
+      <div class="desc">얼굴이나 옷으로 누군지 확신하지 못한 사진이에요. 노란 네모가 그 아이예요. 골라서 아래 "다른 아이로 옮기기"를 누르거나, 왼쪽 아이에게 끌어다 놓으면 돼요.</div>` : `<div class="top">
       ${c.cover?`<img class="av" src="/face?id=${c.cover[0]}&f=${c.cover[1]}&s=120">`:''}
       <div class="namebox"><input id="nameIn" value="${esc(c.name||'')}" placeholder="이름을 붙여주세요" list="nameList"><datalist id="nameList">${roster.map(r=>`<option value="${esc(r.name)}">`).join('')}</datalist><button class="primary" id="nameOk">저장</button></div>
       <span style="color:var(--sub)">${fs.length}장</span>
@@ -331,14 +336,15 @@ function renderMain(){
       <select id="mergeSel"><option value="">다른 아이와 합치기…</option>${V.clusters.filter(x=>x.key!==c.key&&!x.ignored).map(x=>`<option value="${esc(x.key)}">${esc(clusterName(x))}</option>`).join('')}</select>
       <button id="ignoreBtn">${c.ignored?'다시 보이기':'아이 아님 (숨기기)'}</button>
     </div>
-    <div class="desc">${unsure?`앞쪽 <b>${unsure}장</b>은 얼굴이나 옷이 헷갈린 사진이에요. 다른 아이면 골라서 옮겨주세요. `:''}잘못 들어간 얼굴은 클릭해서 고른 뒤 아래 버튼으로 옮기거나, 왼쪽 아이에게 끌어다 놓으면 돼요. 두 번 클릭하면 크게 보여요.</div>`;
+    <div class="desc">${unsure?`앞쪽 <b>${unsure}장</b>은 얼굴이나 옷이 헷갈린 사진이에요. 다른 아이면 골라서 옮겨주세요. `:''}노란 네모가 이 아이예요. 잘못 들어간 사진은 클릭해서 고른 뒤 아래 버튼으로 옮기거나, 왼쪽 아이에게 끌어다 놓으면 돼요. 두 번 클릭하면 크게 보여요.</div>`;
     tileList = fs.map(x=>({k:`f${x.p.id}_${x.fi}`, pid:x.p.id, fi:x.fi}));
+    if (isAmb) fs.forEach(x=>x.f.sure=true);
     let lastSure=null;
     body = fs.map(x=>{
       let lab='';
       if (lastSure!==x.f.sure){ lab = `<div class="sectionlabel">${x.f.sure?'확실한 사진':'헷갈린 사진 — 확인해 주세요'}</div>`; lastSure=x.f.sure; }
       const note = x.f.note ? `<span class="${x.f.note==='옷이 달라요'?'b':'w'}">${x.f.note}</span>` : (!x.f.sure?'<span class="w">애매</span>':'');
-      return lab+`<div class="tile" draggable="true" data-k="f${x.p.id}_${x.fi}"><img loading="lazy" src="/face?id=${x.p.id}&f=${x.fi}&s=240"><div class="tags">${note}</div></div>`;
+      return lab+`<div class="tile photo" draggable="true" data-k="f${x.p.id}_${x.fi}"><img loading="lazy" src="/thumb?id=${x.p.id}&s=360&hl=${x.fi}"><div class="tags">${isAmb?'':note}</div></div>`;
     }).join('');
     if (unsure===0 || unsure===fs.length) body = body.replace(/<div class="sectionlabel">.*?<\/div>/,'');
   }
@@ -349,7 +355,7 @@ function renderMain(){
     el.ondragstart = e => { if(!sel.has(el.dataset.k)){sel.clear();sel.add(el.dataset.k);paintSel();renderActions()} e.dataTransfer.setData('text/plain','x') };
   });
   paintSel();
-  if (cur.kind==='cluster'){
+  if (cur.kind==='cluster' && cur.key!=='amb'){
     const save = async ()=>{ const name=$('#nameIn').value.trim();
       const exist = V.clusters.find(x=>x.key!==cur.key && x.name===name);
       await api('/api/op',{type:'rename',key:cur.key,name});
@@ -387,14 +393,14 @@ function renderActions(){
   } else {
     const others = V.clusters.filter(x=>x.key!==cur.key && !x.ignored);
     h += `<select id="moveSel"><option value="">다른 아이로 옮기기…</option>${others.map(x=>`<option value="${esc(x.key)}">${esc(clusterName(x))}</option>`).join('')}<option value="new">➕ 새 아이로 분리</option></select>`;
-    h += `<button id="okBtn">맞아요</button><button id="notBtn">이 아이 아님</button>`;
+    if (cur.key!=='amb') h += `<button id="okBtn">맞아요</button><button id="notBtn">애매한 사진으로</button>`;
   }
   h += `<button id="clrBtn">선택 해제</button>`;
   bar.innerHTML=h;
   bar.querySelectorAll('[data-st]').forEach(b=>b.onclick=async()=>{ await api('/api/op',{type:'set_status',ids:selPhotos(),status:b.dataset.st}); toast('옮겼어요'); await refresh(); });
   const ms=$('#moveSel'); if(ms) ms.onchange=()=>{ if(ms.value) moveSel(ms.value) };
   const ok=$('#okBtn'); if(ok) ok.onclick=async()=>{ await api('/api/op',{type:'confirm',faces:selFaces()}); await refresh(); };
-  const nb=$('#notBtn'); if(nb) nb.onclick=async()=>{ await api('/api/op',{type:'move_faces',faces:selFaces(),target:null}); toast('이 아이 폴더에서 뺐어요'); await refresh(); };
+  const nb=$('#notBtn'); if(nb) nb.onclick=async()=>{ await api('/api/op',{type:'move_faces',faces:selFaces(),target:'amb'}); toast('애매한 사진으로 옮겼어요'); await refresh(); };
   $('#clrBtn').onclick=()=>{sel.clear();paintSel();renderActions()};
 }
 async function moveSel(target){
