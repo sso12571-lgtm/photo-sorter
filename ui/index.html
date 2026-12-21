@@ -365,6 +365,7 @@ function renderMain(){
       ${combo}
       <span style="color:var(--sub)">${fs.length}장</span>
       <span style="flex:1"></span>
+      <select id="mergeSel" title="이 묶음 사진 전체를 다른 아이와 합쳐요"><option value="">다른 아이와 합치기…</option>${V.clusters.filter(x=>x.key!==c.key&&!x.ignored).map(x=>`<option value="${esc(x.key)}">${esc(clusterName(x))}</option>`).join('')}</select>
       ${pickBtns}
     </div>
     <div class="desc">${unsure?`앞쪽 <b>${unsure}장</b>은 얼굴이나 옷이 헷갈린 사진이에요. `:''}노란 네모가 이 아이예요. <b>사진을 고르고</b> 이름을 고르면 고른 사진만 그 아이로 옮겨지고, <b>아무것도 안 고르고</b> 이름을 고르면 이 묶음 전체가 그 아이로 합쳐져요. 두 번 클릭하면 크게 보여요.</div>`;
@@ -386,7 +387,9 @@ function renderMain(){
     el.ondragstart = e => { if(!sel.has(el.dataset.k)){sel.clear();sel.add(el.dataset.k);paintSel();renderActions()} e.dataTransfer.setData('text/plain','x') };
   });
   paintSel();
-  if (cur.kind==='cluster'){ setupCombo(); setupPickBtns(); }
+  if (cur.kind==='cluster'){ setupCombo(); setupPickBtns();
+    const ms=$('#mergeSel'); if (ms) ms.onchange = async e=>{ const dst=e.target.value; if(!dst)return;
+      await api('/api/op',{type:'merge',src:cur.key,dst}); cur={kind:'cluster',key:dst}; toast('합쳤어요'); await refresh(); }; }
 }
 
 /* 이름 칸: 입력하거나 ▾로 아이 목록에서 고르기 */
