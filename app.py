@@ -134,6 +134,8 @@ class H(BaseHTTPRequestHandler):
         if u.path in ("/", "/index.html"):
             with open(os.path.join(engine.resource_dir(), "ui", "index.html"), "rb") as f:
                 return self._send(200, f.read(), "text/html; charset=utf-8")
+        if u.path == "/api/ping":
+            return self._send(200, {"app": "PhotoSorter"})
         if u.path == "/api/status":
             prog = s.progress if s else {"phase": "idle"}
             return self._send(200, {"progress": prog, "export": STATE["export"], "ready": bool(s and s.ready),
@@ -181,6 +183,9 @@ class H(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         b = self._body()
         s = STATE["session"]
+        if u.path == "/api/focus":
+            focus_window()
+            return self._send(200, {"ok": True})
         if u.path == "/api/pick_folder":
             return self._send(200, {"folder": pick_folder()})
         if u.path == "/api/start":
@@ -227,9 +232,77 @@ def free_port():
         return so.getsockname()[1]
 
 
+MAIN_PORT = 47815  # 한 번에 하나만 실행되도록 고정 포트 사용
+
+
+def bring_existing_to_front():
+    """이미 켜진 사진 분별기가 있으면 그 창을 앞으로 부르고 True"""
+    import urllib.request
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:%d/api/ping" % MAIN_PORT, timeout=1.5) as r:
+            if json.loads(r.read()).get("app") != "PhotoSorter":
+                return False
+        req = urllib.request.Request("http://127.0.0.1:%d/api/focus" % MAIN_PORT, data=b"{}", method="POST",
+                                     headers={"Content-Type": "application/json"})
+        urllib.request.urlopen(req, timeout=1.5).read()
+        return True
+    except Exception:
+        return False
+
+
+def focus_window():
+    w = STATE.get("window")
+    if w is None:
+        return
+    try:
+        w.restore()
+    except Exception:
+        pass
+    try:
+        w.show()
+        w.on_top = True
+        w.on_top = False
+    except Exception:
+        pass
+
+
+def selftest(folder, out_path):
+    """윈도우 빌드 점검용: 폴더 안 사진을 분석하고 결과를 파일로 남김"""
+    import traceback as tb
+    lines = ["python " + sys.version, "resource " + engine.resource_dir(), "models " + str(os.listdir(engine.MODELS))]
+    try:
+        import cv2
+        lines.append("cv2 " + cv2.__version__)
+        m = engine._models()
+        lines.append("models ok, eye model: %s" % (m["lm"] is not None))
+    except Exception:
+        lines.append("MODEL FAIL\n" + tb.format_exc())
+    for f in engine.scan_folder(folder):
+        try:
+            r = engine.analyze_photo(f["path"])
+            lines.append("OK %s faces=%d blink=%s sharp=%s" % (f["rel"], len(r["faces"]),
+                         [fc["blink"] for fc in r["faces"]], r["sharp"]))
+        except Exception:
+            lines.append("FAIL %s\n%s" % (f["rel"], tb.format_exc()))
+    with open(out_path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines))
+
+
 def main():
-    port = int(os.environ.get("PS_PORT") or free_port())
-    srv = ThreadingHTTPServer(("127.0.0.1", port), H)
+    if len(sys.argv) >= 4 and sys.argv[1] == "--selftest":
+        selftest(sys.argv[2], sys.argv[3])
+        os._exit(0)
+    port = int(os.environ.get("PS_PORT") or 0)
+    if not port:
+        if bring_existing_to_front():
+            return
+        try:
+            srv = ThreadingHTTPServer(("127.0.0.1", MAIN_PORT), H)
+        except OSError:
+            srv = ThreadingHTTPServer(("127.0.0.1", free_port()), H)
+    else:
+        srv = ThreadingHTTPServer(("127.0.0.1", port), H)
+    port = srv.server_address[1]
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     url = "http://127.0.0.1:%d/" % port
     print(APP_NAME, "실행 중:", url)
@@ -239,12 +312,13 @@ def main():
     try:
         import webview
         STATE["window"] = webview.create_window(APP_NAME, url, width=1360, height=880, min_size=(1000, 640))
-        webview.start()
+        webview.start(private_mode=False)
     except Exception as e:
-        print("앱 창을 열 수 없어 브라우저로 엽니다:", e)
+        engine.log_error("앱 창 열기 실패: %r" % e)
         import webbrowser
         webbrowser.open(url)
         threading.Event().wait()
+    os._exit(0)
 
 
 if __name__ == "__main__":

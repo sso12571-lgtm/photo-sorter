@@ -12,8 +12,20 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -r requirements.txt pyinstaller
-      - run: pyinstaller --noconfirm --windowed --name PhotoSorter --add-data "ui;ui" --add-data "models;models" --collect-all mediapipe --collect-all webview app.py
+      - run: pyinstaller --noconfirm --windowed --name PhotoSorter --icon icon.ico --add-data "ui;ui" --add-data "models;models" --collect-all mediapipe --collect-all webview app.py
+      - name: 자가진단 (사진 분석이 윈도우에서 되는지)
+        shell: pwsh
+        run: |
+          Start-Process -FilePath "dist\PhotoSorter\PhotoSorter.exe" -ArgumentList "--selftest","tests","selftest.txt" -Wait
+          Get-Content selftest.txt -Encoding utf8
+          if (Select-String -Path selftest.txt -Pattern "FAIL" -Quiet) { exit 1 }
+      - name: 설치 파일 만들기
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc installer.iss
       - uses: actions/upload-artifact@v4
         with:
-          name: PhotoSorter-windows
-          path: dist/PhotoSorter
+          name: PhotoSorter-Setup
+          path: installer/PhotoSorter-Setup.exe

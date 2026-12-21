@@ -57,6 +57,14 @@ def data_dir():
 MODELS = os.path.join(resource_dir(), "models")
 
 
+def log_error(msg):
+    try:
+        with open(os.path.join(data_dir(), "error_log.txt"), "a", encoding="utf-8") as f:
+            f.write(time.strftime("[%Y-%m-%d %H:%M:%S] ") + msg + "\n")
+    except Exception:
+        pass
+
+
 # ---------------------------------------------------------------- 이미지 읽기
 def _exif_time(im):
     try:
@@ -122,7 +130,7 @@ def _models():
                 output_face_blendshapes=True, num_faces=1)
             lm = vision.FaceLandmarker.create_from_options(opts)
         except Exception as e:  # 눈 판정 없이도 동작하게
-            print("눈 판정 모델 로드 실패:", e)
+            log_error("눈 판정 모델 로드 실패: %r" % e)
         m = {"det": det, "rec": rec, "lm": lm}
         _tls.m = m
     return m
@@ -419,7 +427,9 @@ class Session:
                 r = analyze_photo(f["path"])
                 r["ok"] = True
             except Exception as e:
-                r = {"ok": False, "err": str(e), "w": 0, "h": 0, "time": None, "sharp": 0,
+                import traceback
+                log_error("%s\n%s" % (f["path"], traceback.format_exc()))
+                r = {"ok": False, "err": "%s: %s" % (type(e).__name__, e), "w": 0, "h": 0, "time": None, "sharp": 0,
                      "sig": np.zeros(576, np.float32), "faces": []}
             r.update({"rel": f["rel"], "size": f["size"], "mtime": round(f["mtime"], 1)})
             with wlock:
@@ -678,6 +688,7 @@ class Session:
             photos = [{"id": p["id"], "rel": p["rel"], "status": p["status"], "auto": p.get("auto_status"),
                        "group": p.get("group"), "gsize": p.get("group_size", 1), "blurry": p.get("blurry"),
                        "closed": p.get("closed", 0), "sharp": p.get("sharp"), "ok": p.get("ok", False),
+                       "err": p.get("err"),
                        "w": p["w"], "h": p["h"],
                        "faces": [{"box": [round(v, 4) for v in f["box"]], "label": f["label"], "sure": f["sure"],
                                   "closed": f.get("closed", False), "px": f["px"],

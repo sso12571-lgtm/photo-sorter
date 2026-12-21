@@ -282,7 +282,7 @@ function photoTags(p){
   if(p.closed) t.push(`<span class="b">눈 감음 ${p.closed}</span>`);
   if(p.blurry) t.push(`<span class="b">흔들림</span>`);
   if(p.gsize>1) t.push(`<span>비슷한 컷 ${p.gsize}장</span>`);
-  if(!p.ok) t.push(`<span class="b">읽기 실패</span>`);
+  if(!p.ok) t.push(`<span class="b" title="${esc(p.err||'')}">읽기 실패</span>`);
   return t.join('');
 }
 
@@ -398,7 +398,7 @@ function openLightbox(i){ if(i<0)return; lbIdx=i; $('#lightbox').classList.remov
 function drawLb(){
   const t=tileList[lbIdx]; const p=V.photos[t.pid];
   $('#lbImg').src=`/full?id=${p.id}&boxes=1`;
-  const info=[p.rel]; if(p.closed)info.push(`눈 감음 ${p.closed}명`); if(p.blurry)info.push('흔들림'); if(p.gsize>1)info.push(`비슷한 컷 ${p.gsize}장 묶음`);
+  const info=[p.rel]; if(p.closed)info.push(`눈 감음 ${p.closed}명`); if(p.blurry)info.push('흔들림'); if(p.gsize>1)info.push(`비슷한 컷 ${p.gsize}장 묶음`); if(!p.ok)info.push(`읽기 실패: ${p.err||''}`);
   $('#lbInfo').textContent = `${lbIdx+1} / ${tileList.length} · ` + info.join(' · ');
   let h=`<button id="lbPrev">← 이전</button>`;
   if (cur.kind==='cat') h += `<button data-st="best">⭐ 베스트로</button><button data-st="check">확인 필요로</button><button data-st="dup">빼기</button>`;
