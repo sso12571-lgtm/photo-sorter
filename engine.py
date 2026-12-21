@@ -608,6 +608,10 @@ class Session:
         self.photos = photos
         self._build()
         self._load_state()
+        try:
+            self.sync_roster()   # 이 폴더에서 붙여둔 이름을 명단에도 반영
+        except Exception as e:
+            log_error("명단 저장 실패: %r" % e)
         self.ready = True
         self.progress = {"phase": "done", "done": total, "total": total, "msg": "완료"}
 
@@ -863,8 +867,8 @@ class Session:
                 st = json.load(f)
         except Exception:
             return
-        if st.get("klass") != self.klass or st.get("v") != CACHE_VERSION:
-            return
+        if st.get("klass") != self.klass:
+            return   # 예전 버전에서 작업한 이름도 그대로 이어받음 (얼굴 찾는 방식은 같아서 순서가 같음)
         used = set()
         for p in self.photos:
             s = st["photos"].get(p["rel"])
