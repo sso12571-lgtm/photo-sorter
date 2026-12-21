@@ -28,7 +28,7 @@ except Exception:
     pass
 
 # ---------------------------------------------------------------- 설정값
-CACHE_VERSION = 3
+CACHE_VERSION = 4
 ANALYZE_SIDE = 1600          # 분석용 이미지 긴 변
 MIN_FACE_PX = 36             # 주인공이 되려면 최소 이 크기(분석 이미지 기준 px)
 EYE_MIN_FACE_PX = 48         # 이보다 작은 얼굴은 눈 판정 생략
@@ -221,6 +221,25 @@ def cloth_hist(hsv, box):
     return (hist / n).astype(np.float32) if n > 0 else None
 
 
+_HOG = cv2.HOGDescriptor((64, 64), (32, 32), (16, 16), (16, 16), 9)
+
+
+def hair_desc(gray, box):
+    """머리 모양(길이·앞머리·묶음) 특징: 얼굴을 가리고 머리 주변 윤곽만 본다"""
+    H, W = gray.shape
+    x, y, w, h = box
+    cx = x + w / 2
+    x0, x1 = int(max(0, cx - w)), int(min(W, cx + w))
+    y0, y1 = int(max(0, y - h * 0.7)), int(min(H, y + h))
+    if x1 - x0 < 16 or y1 - y0 < 16:
+        return None
+    reg = gray[y0:y1, x0:x1].copy()
+    reg[max(0, int(y - y0 + h * 0.25)):int(y - y0 + h), max(0, int(x - x0 + w * 0.1)):int(x - x0 + w * 0.9)] = int(reg.mean())
+    d = _HOG.compute(cv2.resize(reg, (64, 64))).flatten()
+    n = np.linalg.norm(d)
+    return (d / n).astype(np.float32) if n > 0 else None
+
+
 def tilt_angle(gray):
     """긴 직선들이 수평/수직에서 얼마나 기울었는지 (도). 직선이 없으면 None"""
     h, w = gray.shape
@@ -266,7 +285,7 @@ def analyze_photo(path):
             size = min(w, h)
             f = {"box": [x / W, y / H, w / W, h / H], "px": round(size, 1), "score": round(float(row[14]), 3),
                  "fsharp": round(face_sharpness(gray, (x, y, w, h)), 1), "emb": None, "blink": None, "down": None,
-                 "cloth": None}
+                 "cloth": None, "hair": None}
             if size >= MIN_FACE_PX * 0.8:
                 try:
                     al = m["rec"].alignCrop(bgr, row)
@@ -275,6 +294,7 @@ def analyze_photo(path):
                 except Exception:
                     pass
                 f["cloth"] = cloth_hist(hsv, (x, y, w, h))
+                f["hair"] = hair_desc(gray, (x, y, w, h))
             if size >= EYE_MIN_FACE_PX and m["lm"] is not None:
                 try:
                     f["blink"], f["down"] = _eyes(m["lm"], rgb, (x, y, w, h))
@@ -356,7 +376,16 @@ def cluster_people(items):
         hc = np.array(has_c)
         dd = np.array(days)
         same = (dd[:, None] == dd[None, :]) & hc[:, None] & hc[None, :]
-        S = np.where(same, FACE_W * S + (1 - FACE_W) * CS, S)
+        hh = np.array([f.get("hair") is not None and f.get("fsharp", 0) >= FACE_BLUR * 2 for _, _, f in items])  # 흐린 얼굴은 머리 모양 안 봄
+        if hh.any():
+            # 같은 날: 얼굴 + 옷 + 머리 모양 (트리플 체크). 머리 점수는 0.85~1 범위를 0~1로 펼쳐 씀
+            Hm = np.stack([f["hair"] if f.get("hair") is not None else np.zeros(324, np.float32) for _, _, f in items])
+            HS = np.clip((Hm @ Hm.T - 0.85) / 0.15, 0, 1)
+            both = same & hh[:, None] & hh[None, :]
+            S = np.where(both, 0.45 * S + 0.35 * CS + 0.20 * HS,
+                         np.where(same, FACE_W * S + (1 - FACE_W) * CS, S))
+        else:
+            S = np.where(same, FACE_W * S + (1 - FACE_W) * CS, S)
     pids = np.array([p["id"] for p, _, _ in items])
     S[pids[:, None] == pids[None, :]] = -1.0     # 같은 사진 속 두 얼굴은 다른 아이
     np.fill_diagonal(S, 1.0)
@@ -389,7 +418,8 @@ def rec_to_json(r):
     d = dict(r)
     d["sig"] = _enc(r["sig"])
     d["faces"] = [dict(f, emb=_enc(f["emb"]) if f["emb"] is not None else None,
-                       cloth=_enc(f["cloth"]) if f.get("cloth") is not None else None) for f in r["faces"]]
+                       cloth=_enc(f["cloth"]) if f.get("cloth") is not None else None,
+                       hair=_enc(f["hair"]) if f.get("hair") is not None else None) for f in r["faces"]]
     return d
 
 
@@ -402,6 +432,7 @@ def rec_from_json(d):
         else:
             f["emb"] = None
         f["cloth"] = _dec(f["cloth"]) if f.get("cloth") else None
+        f["hair"] = _dec(f["hair"]) if f.get("hair") else None
     return d
 
 
