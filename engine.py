@@ -662,6 +662,9 @@ class Session:
 
     def _assign_faces(self):
         roster = Roster(self.klass)
+        self._roster_base = {n: list(p["embs"]) for n, p in roster.people.items()}
+        self._avatars = {n: p.get("avatar") for n, p in roster.people.items()}
+        self._written = set()
         names, R = roster.matrix()
         for p in self.photos:
             for f in p["faces"]:
@@ -958,6 +961,46 @@ class Session:
             elif t == "ignore":
                 self.clusters[o["key"]]["ignored"] = bool(o["value"])
             self.save_state()
+            if t in ("rename", "merge", "move_faces", "assign_photos", "ignore", "set_best", "set_status"):
+                try:
+                    self.sync_roster()
+                except Exception as e:
+                    log_error("명단 저장 실패: %r" % e)
+
+    def sync_roster(self):
+        """이름 붙은 아이 얼굴을 반 명단에 바로 저장 (내보내기 안 해도 다른 폴더에서 알아봄)"""
+        base = getattr(self, "_roster_base", {})
+        avatars = getattr(self, "_avatars", {})
+        written = getattr(self, "_written", set())
+        kept = [p for p in self.photos if p["status"] in ("best", "check")]
+        roster = Roster(self.klass)
+        now = {}
+        for k, c in self.clusters.items():
+            if k == AMB or c.get("ignored") or not c.get("name"):
+                continue
+            fs = [(p, f) for p in kept for f in p["faces"]
+                  if f["label"] == k and f["emb"] is not None and f.get("subject") and f.get("how") != "cloth"]
+            if fs:
+                now.setdefault(c["name"], []).extend(fs)
+        for name, fs in now.items():
+            fs.sort(key=lambda pf: -pf[1]["px"])
+            step = max(1, len(fs) // 20)
+            embs = [f["emb"] for _, f in fs[::step][:20]]
+            if not avatars.get(name):
+                avatars[name] = face_jpeg_b64(fs[0][0], fs[0][1], 96)
+            roster.people[name] = {"embs": (base.get(name, []) + embs)[-ROSTER_MAX_PER_PERSON:],
+                                   "avatar": avatars.get(name), "updated": time.strftime("%Y-%m-%d")}
+            written.add(name)
+        for name in list(written):   # 이번에 붙였다가 지운·바꾼 이름은 명단에서도 정리
+            if name not in now:
+                if name in base:
+                    roster.people[name] = {"embs": base[name], "avatar": avatars.get(name),
+                                           "updated": roster.people.get(name, {}).get("updated")}
+                else:
+                    roster.people.pop(name, None)
+                written.discard(name)
+        self._avatars, self._written = avatars, written
+        roster.save()
 
     def _merge(self, src, dst):
         for p in self.photos:
@@ -1028,19 +1071,7 @@ class Session:
 
         # 명단 업데이트: 이름 붙은 아이의 주인공 얼굴을 기억
         with self.lock:
-            roster = Roster(self.klass)
-            for k in names:
-                name = self.clusters[k]["name"]
-                fs = [(p, f) for p in kept for f in p["faces"]
-                      if f["label"] == k and f["emb"] is not None and f["subject"] and f.get("how") != "cloth"]
-                if not fs:
-                    continue
-                fs.sort(key=lambda pf: -pf[1]["px"])
-                step = max(1, len(fs) // 20)
-                embs = [f["emb"] for _, f in fs[::step][:20]]
-                p0, f0 = fs[0]
-                roster.add(name, embs, avatar=face_jpeg_b64(p0, f0, 96))
-            roster.save()
+            self.sync_roster()
             for k in list(names):   # 이름 붙은 묶음은 이제 명단 인물로 전환
                 if k.startswith("c:"):
                     newk = "p:" + self.clusters[k]["name"]

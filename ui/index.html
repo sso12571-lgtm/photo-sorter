@@ -154,7 +154,7 @@ main{overflow:auto;position:relative}
         <input id="klass" list="classList" placeholder="예: 햇살반" style="flex:1">
         <datalist id="classList"></datalist>
       </div>
-      <div class="hint">반마다 아이 얼굴 명단이 따로 저장돼요. 한 번 이름을 붙이면 다음부터는 자동으로 나눠요.</div>
+      <div class="hint">반마다 아이 얼굴 명단이 따로 저장돼요. 비워두면 "기본반"이에요. 한 번 이름을 붙이면 다음부터는 자동으로 나눠요.</div>
     </div>
     <button id="startBtn" class="primary big" disabled>분석 시작</button>
     <button class="linkbtn" id="rosterBtn">얼굴 명단 관리</button>
@@ -565,7 +565,7 @@ $('#exportBtn').onclick = ()=>{
       아이가 없는 사진은 "아이 없음", 누군지 못 정한 사진은 "분류 안 됨" 폴더로 가요. 비슷해서 빠진 컷은 원본 폴더에만 있어요.<br>
       여러 폴더에 들어간 사진은 공간을 한 번만 차지해요.<br>
       ${unnamed?`<b style="color:var(--warn)">이름 안 붙인 아이가 ${unnamed}명 있어요.</b> "이름 미지정" 폴더로 나가고, 명단에는 저장되지 않아요.<br>`:''}
-      이름 붙인 아이 얼굴은 <b>${esc(V.klass)}</b> 명단에 저장돼서 다음부터 자동으로 나눠져요.
+      이름 붙인 아이 얼굴은 붙이는 순간 <b>${esc(V.klass)}</b> 명단에 저장돼서, 다른 폴더도 자동으로 나눠져요.
     </div>
     <div id="exProg" class="hidden"><div class="bar"><div id="exBar"></div></div><div class="hint" id="exMsg"></div></div>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:22px" id="exBtns">
