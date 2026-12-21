@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>사진 분별기</title>
+<style>
+:root{
+  --bg:#f6f4ef; --panel:#fffdf8; --line:#e6e1d6; --ink:#2b2a26; --sub:#7a756a; --soft:#efebe2;
+  --accent:#e8743b; --accent-ink:#fff; --ok:#2f9e6b; --warn:#d99a1e; --bad:#d6493c; --sel:#2f6fde;
+  --r:12px;
+  font-family:"Pretendard","Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-size:14px}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:9px;padding:8px 14px}
+button:hover{background:var(--soft)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+button.primary:hover{filter:brightness(.95)}
+button.ghost{border-color:transparent;background:transparent}
+button:disabled{opacity:.45;cursor:default}
+input,select{font:inherit;border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:#fff;color:var(--ink)}
+.hidden{display:none!important}
+.screen{height:100%}
+
+/* 시작 화면 */
+#start{display:flex;align-items:center;justify-content:center}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:36px 40px;width:560px;max-width:calc(100% - 32px);box-shadow:0 8px 30px rgba(60,50,30,.06)}
+.card h1{margin:0 0 6px;font-size:24px}
+.card p.lead{margin:0 0 26px;color:var(--sub);line-height:1.6}
+.field{margin-bottom:18px}
+.field label{display:block;font-weight:600;margin-bottom:8px}
+.row{display:flex;gap:8px;align-items:center}
+.path{flex:1;padding:9px 12px;border:1px dashed var(--line);border-radius:9px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#fff}
+.path.set{color:var(--ink);border-style:solid}
+.hint{color:var(--sub);font-size:12.5px;margin-top:6px;line-height:1.5}
+.big{width:100%;padding:13px;font-size:15px;margin-top:6px}
+.linkbtn{background:none;border:none;color:var(--sub);text-decoration:underline;padding:0;margin-top:14px}
+
+/* 진행 화면 */
+#progress{display:flex;align-items:center;justify-content:center}
+.bar{height:12px;background:var(--soft);border-radius:99px;overflow:hidden;margin:18px 0 10px}
+.bar>div{height:100%;background:var(--accent);width:0;transition:width .3s}
+.pnum{font-size:28px;font-weight:700}
+
+/* 확인 화면 */
+#review{display:grid;grid-template-columns:270px 1fr;grid-template-rows:56px 1fr;height:100%}
+header{grid-column:1/3;display:flex;align-items:center;gap:12px;padding:0 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+header .title{font-weight:700}
+header .meta{color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+aside{border-right:1px solid var(--line);overflow:auto;padding:12px 10px;background:var(--panel)}
+aside h3{font-size:12px;color:var(--sub);margin:14px 8px 6px;font-weight:600;letter-spacing:.02em}
+.nav{display:flex;align-items:center;gap:10px;padding:7px 8px;border-radius:9px;cursor:pointer;user-select:none}
+.nav:hover{background:var(--soft)}
+.nav.on{background:#fbe5d9}
+.nav.drop{outline:2px dashed var(--sel);background:#e3ecfb}
+.nav .av{width:34px;height:34px;border-radius:50%;object-fit:cover;background:var(--soft);flex:none}
+.nav .ic{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--soft);flex:none;font-size:16px}
+.nav .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nav .nm.unnamed{color:var(--sub);font-style:italic}
+.nav .ct{color:var(--sub);font-size:12px}
+.badge{font-size:11px;padding:2px 7px;border-radius:99px;background:#fdf0d4;color:#8a5d00;font-weight:600}
+.badge.bad{background:#fbe0dc;color:#a3271b}
+.badge.ok{background:#dcf2e7;color:#1d6b46}
+main{overflow:auto;position:relative}
+.mhead{position:sticky;top:0;z-index:5;background:var(--bg);padding:16px 20px 12px;border-bottom:1px solid var(--line)}
+.mhead .top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.mhead h2{margin:0;font-size:19px}
+.mhead .desc{color:var(--sub);margin-top:6px;font-size:13px}
+.mhead img.av{width:48px;height:48px;border-radius:50%;object-fit:cover}
+.namebox{display:flex;gap:6px}
+.namebox input{width:180px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--tile,170px),1fr));gap:10px;padding:16px 20px 110px}
+.tile{position:relative;border-radius:10px;overflow:hidden;background:var(--soft);cursor:pointer;border:3px solid transparent;aspect-ratio:1/1}
+.tile.photo{aspect-ratio:4/3}
+.tile img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+.tile.sel{border-color:var(--sel)}
+.tile.sel::after{content:"✓";position:absolute;top:6px;right:6px;background:var(--sel);color:#fff;width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700}
+.tile .tags{position:absolute;left:6px;bottom:6px;display:flex;gap:4px;flex-wrap:wrap}
+.tile .tags span{font-size:11px;padding:2px 6px;border-radius:6px;background:rgba(0,0,0,.6);color:#fff}
+.tile .tags span.w{background:rgba(217,154,30,.95)}
+.tile .tags span.b{background:rgba(214,73,60,.95)}
+.sectionlabel{grid-column:1/-1;font-weight:600;color:var(--sub);font-size:13px;margin-top:6px}
+.empty{padding:60px 20px;text-align:center;color:var(--sub)}
+.actionbar{position:fixed;left:calc(135px + 50%);transform:translateX(-50%);bottom:18px;background:var(--ink);color:#fff;border-radius:14px;padding:10px 12px;display:flex;gap:8px;align-items:center;box-shadow:0 10px 30px rgba(0,0,0,.2);z-index:20}
+.actionbar button{background:#3c3a35;border-color:#3c3a35;color:#fff}
+.actionbar button:hover{background:#4d4a44}
+.actionbar button.primary{background:var(--accent);border-color:var(--accent)}
+.actionbar select{background:#3c3a35;color:#fff;border-color:#55524b}
+.actionbar .n{padding:0 8px;font-weight:600}
+.zoom{display:flex;align-items:center;gap:6px;color:var(--sub);font-size:12px}
+
+/* 크게 보기 */
+#lightbox{position:fixed;inset:0;background:rgba(20,18,15,.92);z-index:50;display:flex;flex-direction:column}
+#lightbox .lbimg{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:16px}
+#lightbox img{max-width:100%;max-height:100%;object-fit:contain}
+#lightbox .lbbar{display:flex;gap:8px;align-items:center;justify-content:center;padding:12px;color:#ddd}
+#lightbox .lbbar button{background:#33312c;border-color:#33312c;color:#fff}
+#lightbox .lbinfo{position:absolute;top:14px;left:18px;color:#ddd;font-size:13px}
+
+/* 모달 */
+.modal{position:fixed;inset:0;background:rgba(30,25,20,.35);z-index:40;display:flex;align-items:center;justify-content:center}
+.modal .card{width:620px;max-height:85vh;overflow:auto}
+.plist{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:12px;margin:14px 0}
+.pcard{text-align:center;border:1px solid var(--line);border-radius:12px;padding:12px 8px;background:#fff}
+.pcard img,.pcard .ph{width:64px;height:64px;border-radius:50%;object-fit:cover;background:var(--soft);display:block;margin:0 auto 8px}
+.pcard .nm{font-weight:600}
+.pcard .sm{color:var(--sub);font-size:11.5px;margin:4px 0 8px}
+.pcard button{padding:4px 10px;font-size:12px}
+.toast{position:fixed;top:70px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;z-index:60;font-size:13px}
+</style>
+</head>
+<body>
+
+<!-- 1. 시작 -->
+<section id="start" class="screen">
+  <div class="card">
+    <h1>사진 분별기</h1>
+    <p class="lead">사진 폴더를 고르면 흔들리거나 눈 감은 컷은 빼고, 비슷한 컷 중 한 장만 남기고, 아이별로 나눠드려요.<br>사진은 이 컴퓨터 밖으로 나가지 않아요.</p>
+    <div class="field">
+      <label>① 사진 폴더</label>
+      <div class="row">
+        <div id="folderPath" class="path">아직 선택하지 않았어요</div>
+        <button id="pickBtn">폴더 선택</button>
+      </div>
+      <div id="manualWrap" class="hidden" style="margin-top:8px">
+        <input id="manualPath" placeholder="폴더 경로를 붙여넣어 주세요" style="width:100%">
+      </div>
+      <div class="hint">원본 사진은 절대 바꾸거나 지우지 않아요.</div>
+    </div>
+    <div class="field">
+      <label>② 반 이름</label>
+      <div class="row">
+        <input id="klass" list="classList" placeholder="예: 햇살반" style="flex:1">
+        <datalist id="classList"></datalist>
+      </div>
+      <div class="hint">반마다 아이 얼굴 명단이 따로 저장돼요. 한 번 이름을 붙이면 다음부터는 자동으로 나눠요.</div>
+    </div>
+    <button id="startBtn" class="primary big" disabled>분석 시작</button>
+    <button class="linkbtn" id="rosterBtn">얼굴 명단 관리</button>
+  </div>
+</section>
+
+<!-- 2. 진행 -->
+<section id="progress" class="screen hidden">
+  <div class="card">
+    <h1 id="pTitle">사진 분석 중</h1>
+    <p class="lead" id="pMsg">한 장씩 흔들림, 눈 감음, 얼굴을 확인하고 있어요.</p>
+    <div class="pnum" id="pNum">0 / 0</div>
+    <div class="bar"><div id="pBar"></div></div>
+    <div class="hint" id="pHint">중간에 꺼져도 괜찮아요. 같은 폴더로 다시 시작하면 이어서 해요.</div>
+    <div style="margin-top:22px;text-align:right"><button id="cancelBtn">중단</button></div>
+  </div>
+</section>
+
+<!-- 3. 확인 -->
+<section id="review" class="screen hidden">
+  <header>
+    <button class="ghost" id="homeBtn" title="처음으로">←</button>
+    <span class="title">사진 분별기</span>
+    <span class="meta" id="hMeta"></span>
+    <div class="zoom">크기 <input type="range" id="zoom" min="110" max="320" value="170"></div>
+    <button id="exportBtn" class="primary">내보내기</button>
+  </header>
+  <aside id="side"></aside>
+  <main id="main"></main>
+</section>
+
+<div id="actionbar" class="actionbar hidden"></div>
+
+<div id="lightbox" class="hidden">
+  <div class="lbinfo" id="lbInfo"></div>
+  <div class="lbimg"><img id="lbImg" alt=""></div>
+  <div class="lbbar" id="lbBar"></div>
+</div>
+
+<div id="modal" class="modal hidden"><div class="card" id="modalCard"></div></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const api = async (path, body) => {
+  const r = await fetch(path, body === undefined ? {} : {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || '오류');
+  return j;
+};
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function toast(msg){const t=document.createElement('div');t.className='toast';t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),2600)}
+function show(id){for(const s of document.querySelectorAll('.screen'))s.classList.toggle('hidden',s.id!==id);$('#actionbar').classList.add('hidden')}
+
+let folder=null, V=null, cur={kind:'cat',key:'check'}, sel=new Set(), lastClick=null, tileList=[];
+
+/* ---------------- 시작 ---------------- */
+async function loadStart(){
+  const st = await api('/api/status');
+  $('#classList').innerHTML = st.classes.map(c=>`<option value="${esc(c)}">`).join('');
+  if (!$('#klass').value && st.classes.length) $('#klass').value = st.classes[0];
+  if (st.progress && ['scan','analyze','group'].includes(st.progress.phase)) { show('progress'); poll(); }
+}
+function setFolder(p){folder=p;const el=$('#folderPath');el.textContent=p||'아직 선택하지 않았어요';el.classList.toggle('set',!!p);el.title=p||'';$('#startBtn').disabled=!p}
+$('#pickBtn').onclick = async ()=>{
+  const r = await api('/api/pick_folder', {});
+  if (r.folder) setFolder(r.folder);
+  else { $('#manualWrap').classList.remove('hidden'); $('#manualPath').focus(); }
+};
+$('#manualPath').oninput = e => setFolder(e.target.value.trim()||null);
+$('#startBtn').onclick = async ()=>{
+  try{ await api('/api/start',{folder, klass:$('#klass').value}); show('progress'); poll(); }
+  catch(e){ toast(e.message) }
+};
+$('#cancelBtn').onclick = ()=>api('/api/cancel',{});
+$('#homeBtn').onclick = ()=>{ show('start'); loadStart(); };
+
+/* ---------------- 진행 ---------------- */
+async function poll(){
+  const st = await api('/api/status');
+  const p = st.progress||{};
+  const total=p.total||0, done=p.done||0;
+  $('#pNum').textContent = p.phase==='scan' ? '사진 찾는 중…' : `${done.toLocaleString()} / ${total.toLocaleString()}장`;
+  $('#pBar').style.width = total ? (100*done/total)+'%' : '3%';
+  $('#pMsg').textContent = p.phase==='group' ? '비슷한 컷을 묶고 얼굴별로 나누는 중이에요.' : (p.resumed ? `지난번에 ${p.resumed.toLocaleString()}장까지 했던 건 건너뛰고 이어서 해요.` : '한 장씩 흔들림, 눈 감음, 얼굴을 확인하고 있어요.');
+  if (p.phase==='done' && st.ready){ await openReview(); return; }
+  if (p.phase==='error'||p.phase==='cancelled'){ toast(p.msg); show('start'); loadStart(); return; }
+  setTimeout(poll, 600);
+}
+
+/* ---------------- 확인 화면 ---------------- */
+async function openReview(){
+  V = await api('/api/view');
+  show('review');
+  $('#hMeta').textContent = `${V.klass} · ${V.folder}`;
+  const cats = counts();
+  if (!cur || (cur.kind==='cluster' && !V.clusters.find(c=>c.key===cur.key))) cur={kind:'cat',key:'check'};
+  if (cur.kind==='cat' && cur.key==='check' && !cats.check) cur = {kind:'cat',key:'best'};
+  render();
+}
+async function refresh(keepSel){
+  const sc = $('#main').scrollTop;
+  V = await api('/api/view');
+  if (cur.kind==='cluster' && !V.clusters.find(c=>c.key===cur.key)) cur={kind:'cat',key:'best'};
+  if (!keepSel) sel.clear();
+  render();
+  $('#main').scrollTop = sc;
+}
+function counts(){
+  const c={best:0,check:0,dup:0,noface:0};
+  for(const p of V.photos){ c[p.status]++; if(p.status!=='dup'&&!p.faces.length)c.noface++; }
+  return c;
+}
+function clusterName(c, i){ return c.name || `이름 없음 ${c.key.slice(2)}` }
+function render(){ renderSide(); renderMain(); renderActions(); }
+
+function renderSide(){
+  const c = counts();
+  const cat = (key, ic, label, n, badge='') => `<div class="nav ${cur.kind==='cat'&&cur.key===key?'on':''}" data-cat="${key}"><div class="ic">${ic}</div><div class="nm">${label}</div>${badge}<span class="ct">${n}</span></div>`;
+  let h = `<h3>사진 정리</h3>`
+    + cat('check','⚠️','확인 필요', c.check, c.check?`<span class="badge">봐주세요</span>`:'')
+    + cat('best','⭐','베스트컷', c.best)
+    + cat('noface','🖼️','얼굴 없음', c.noface)
+    + cat('dup','🗂️','비슷해서 뺀 컷', c.dup);
+  const vis = V.clusters.filter(x=>!x.ignored), hid = V.clusters.filter(x=>x.ignored);
+  const named = vis.filter(x=>x.name).length;
+  h += `<h3>아이들 (${named}/${vis.length}명 이름 붙임)</h3>`;
+  const row = x => `<div class="nav ${cur.kind==='cluster'&&cur.key===x.key?'on':''}" data-cl="${esc(x.key)}">
+      ${x.cover?`<img class="av" loading="lazy" src="/face?id=${x.cover[0]}&f=${x.cover[1]}&s=96">`:`<div class="ic">👤</div>`}
+      <div class="nm ${x.name?'':'unnamed'}">${esc(clusterName(x))}</div>
+      ${x.unsure?`<span class="badge" title="애매한 얼굴">${x.unsure}</span>`:''}<span class="ct">${x.count}</span></div>`;
+  h += vis.map(row).join('') || `<div class="hint" style="padding:0 8px">아직 찾은 얼굴이 없어요</div>`;
+  if (hid.length) h += `<h3>숨긴 얼굴 (어른 등)</h3>` + hid.map(row).join('');
+  const side=$('#side'); side.innerHTML = h;
+  side.querySelectorAll('[data-cat]').forEach(el=>el.onclick=()=>{cur={kind:'cat',key:el.dataset.cat};sel.clear();render();$('#main').scrollTop=0});
+  side.querySelectorAll('[data-cl]').forEach(el=>{
+    el.onclick=()=>{cur={kind:'cluster',key:el.dataset.cl};sel.clear();render();$('#main').scrollTop=0};
+    el.ondragover=e=>{ if(cur.kind==='cluster'&&el.dataset.cl!==cur.key){e.preventDefault();el.classList.add('drop')} };
+    el.ondragleave=()=>el.classList.remove('drop');
+    el.ondrop=async e=>{e.preventDefault();el.classList.remove('drop');await moveSel(el.dataset.cl)};
+  });
+}
+
+function photoTags(p){
+  const t=[];
+  if(p.closed) t.push(`<span class="b">눈 감음 ${p.closed}</span>`);
+  if(p.blurry) t.push(`<span class="b">흔들림</span>`);
+  if(p.gsize>1) t.push(`<span>비슷한 컷 ${p.gsize}장</span>`);
+  if(!p.ok) t.push(`<span class="b">읽기 실패</span>`);
+  return t.join('');
+}
+
+function renderMain(){
+  const m=$('#main'); tileList=[];
+  let head='', body='';
+  if (cur.kind==='cat'){
+    const desc = {
+      check:['확인 필요','비슷한 컷이 없는 한 장인데 눈을 감았거나 흔들렸어요. 그 순간이 이것뿐이라 일단 남겨뒀어요. 필요 없으면 빼주세요.'],
+      best:['베스트컷','비슷한 컷 중 눈 감은 아이가 가장 적고 가장 선명한 한 장이에요.'],
+      noface:['얼굴 없음','뒷모습, 작품, 교실 풍경처럼 얼굴이 안 보이는 사진이에요. 따로 모아서 내보내요.'],
+      dup:['비슷해서 뺀 컷','베스트컷에 밀려서 빠진 사진이에요. 내보내지 않아요. 살리고 싶은 사진은 골라서 "살리기"를 눌러주세요.'],
+    }[cur.key];
+    let ps = V.photos.filter(p => cur.key==='noface' ? (p.status!=='dup' && !p.faces.length) : p.status===cur.key);
+    if (cur.key==='dup') ps.sort((a,b)=>a.group-b.group);
+    head = `<div class="top"><h2>${desc[0]} <span style="color:var(--sub);font-weight:400">${ps.length}장</span></h2></div><div class="desc">${desc[1]}</div>`;
+    tileList = ps.map(p=>({k:'p'+p.id, pid:p.id}));
+    body = ps.map(p=>`<div class="tile photo" data-k="p${p.id}"><img loading="lazy" src="/thumb?id=${p.id}&s=360"><div class="tags">${photoTags(p)}</div></div>`).join('');
+  } else {
+    const c = V.clusters.find(x=>x.key===cur.key);
+    const fs=[];
+    for(const p of V.photos){ if(p.status==='dup')continue; p.faces.forEach((f,fi)=>{ if(f.label===c.key) fs.push({p,f,fi}) }) }
+    fs.sort((a,b)=> (a.f.sure-b.f.sure) || (a.p.id-b.p.id));
+    const unsure = fs.filter(x=>!x.f.sure).length;
+    const roster = V.clusters.filter(x=>x.name && x.key!==c.key);
+    head = `<div class="top">
+      ${c.cover?`<img class="av" src="/face?id=${c.cover[0]}&f=${c.cover[1]}&s=120">`:''}
+      <div class="namebox"><input id="nameIn" value="${esc(c.name||'')}" placeholder="이름을 붙여주세요" list="nameList"><datalist id="nameList">${roster.map(r=>`<option value="${esc(r.name)}">`).join('')}</datalist><button class="primary" id="nameOk">저장</button></div>
+      <span style="color:var(--sub)">${fs.length}장</span>
+      <span style="flex:1"></span>
+      <select id="mergeSel"><option value="">다른 아이와 합치기…</option>${V.clusters.filter(x=>x.key!==c.key&&!x.ignored).map(x=>`<option value="${esc(x.key)}">${esc(clusterName(x))}</option>`).join('')}</select>
+      <button id="ignoreBtn">${c.ignored?'다시 보이기':'아이 아님 (숨기기)'}</button>
+    </div>
+    <div class="desc">${unsure?`앞쪽 <b>${unsure}장</b>은 프로그램이 헷갈린 얼굴이에요. 다른 아이면 골라서 옮겨주세요. `:''}잘못 들어간 얼굴은 클릭해서 고른 뒤 아래 버튼으로 옮기거나, 왼쪽 아이에게 끌어다 놓으면 돼요. 두 번 클릭하면 크게 보여요.</div>`;
+    tileList = fs.map(x=>({k:`f${x.p.id}_${x.fi}`, pid:x.p.id, fi:x.fi}));
+    let lastSure=null;
+    body = fs.map(x=>{
+      let lab='';
+      if (lastSure!==x.f.sure){ lab = `<div class="sectionlabel">${x.f.sure?'확실한 얼굴':'헷갈린 얼굴 — 확인해 주세요'}</div>`; lastSure=x.f.sure; }
+      const tags = [!x.f.sure?'<span class="w">애매</span>':'', x.f.closed?'<span class="b">눈 감음</span>':'', x.p.faces.length>1?`<span>${x.p.faces.length}명</span>`:''].join('');
+      return lab+`<div class="tile" draggable="true" data-k="f${x.p.id}_${x.fi}"><img loading="lazy" src="/face?id=${x.p.id}&f=${x.fi}&s=240"><div class="tags">${tags}</div></div>`;
+    }).join('');
+    if (unsure===0 || unsure===fs.length) body = body.replace(/<div class="sectionlabel">.*?<\/div>/,'');
+  }
+  m.innerHTML = `<div class="mhead">${head}</div>` + (tileList.length?`<div class="grid">${body}</div>`:`<div class="empty">여기는 비어 있어요 🙌</div>`);
+  m.querySelectorAll('.tile').forEach(el=>{
+    el.onclick = e => clickTile(el.dataset.k, e);
+    el.ondblclick = () => openLightbox(tileList.findIndex(t=>t.k===el.dataset.k));
+    el.ondragstart = e => { if(!sel.has(el.dataset.k)){sel.clear();sel.add(el.dataset.k);paintSel();renderActions()} e.dataTransfer.setData('text/plain','x') };
+  });
+  paintSel();
+  if (cur.kind==='cluster'){
+    const save = async ()=>{ const c=V.clusters.find(x=>x.key===cur.key); const name=$('#nameIn').value.trim();
+      const exist = V.clusters.find(x=>x.key!==cur.key && x.name===name);
+      await api('/api/op',{type:'rename',key:cur.key,name});
+      if (exist){ cur={kind:'cluster',key:exist.key}; toast(`"${name}"(으)로 합쳤어요`) } else toast('이름을 저장했어요');
+      await refresh(); };
+    $('#nameOk').onclick = save;
+    $('#nameIn').onkeydown = e=>{ if(e.key==='Enter') save() };
+    $('#mergeSel').onchange = async e=>{ const dst=e.target.value; if(!dst)return;
+      await api('/api/op',{type:'merge',src:cur.key,dst}); cur={kind:'cluster',key:dst}; toast('합쳤어요'); await refresh(); };
+    $('#ignoreBtn').onclick = async ()=>{ const c=V.clusters.find(x=>x.key===cur.key);
+      await api('/api/op',{type:'ignore',key:cur.key,value:!c.ignored}); toast(c.ignored?'다시 보이게 했어요':'숨겼어요. 아이별 폴더에서 빠져요'); await refresh(); };
+  }
+}
+
+function clickTile(k, e){
+  const idx = tileList.findIndex(t=>t.k===k);
+  if (e.shiftKey && lastClick!=null){
+    const a=Math.min(lastClick,idx), b=Math.max(lastClick,idx);
+    for(let i=a;i<=b;i++) sel.add(tileList[i].k);
+  } else if (sel.has(k)) sel.delete(k); else sel.add(k);
+  lastClick=idx; paintSel(); renderActions();
+}
+function paintSel(){ document.querySelectorAll('.tile').forEach(el=>el.classList.toggle('sel', sel.has(el.dataset.k))) }
+function selFaces(){ return tileList.filter(t=>sel.has(t.k)&&t.fi!=null).map(t=>[t.pid,t.fi]) }
+function selPhotos(){ return [...new Set(tileList.filter(t=>sel.has(t.k)).map(t=>t.pid))] }
+
+function renderActions(){
+  const bar=$('#actionbar');
+  if (!sel.size || $('#review').classList.contains('hidden')){ bar.classList.add('hidden'); return; }
+  bar.classList.remove('hidden');
+  let h = `<span class="n">${sel.size}개 선택</span>`;
+  if (cur.kind==='cat'){
+    if (cur.key!=='best') h+=`<button data-st="best" class="primary">${cur.key==='dup'?'살리기':'베스트로'}</button>`;
+    if (cur.key!=='check' && cur.key!=='dup') h+=`<button data-st="check">확인 필요로</button>`;
+    if (cur.key!=='dup') h+=`<button data-st="dup">빼기</button>`;
+  } else {
+    const others = V.clusters.filter(x=>x.key!==cur.key && !x.ignored);
+    h += `<select id="moveSel"><option value="">다른 아이로 옮기기…</option>${others.map(x=>`<option value="${esc(x.key)}">${esc(clusterName(x))}</option>`).join('')}<option value="new">➕ 새 아이로 분리</option></select>`;
+    h += `<button id="okBtn">맞아요</button><button id="notBtn">이 아이 아님</button>`;
+  }
+  h += `<button id="clrBtn">선택 해제</button>`;
+  bar.innerHTML=h;
+  bar.querySelectorAll('[data-st]').forEach(b=>b.onclick=async()=>{ await api('/api/op',{type:'set_status',ids:selPhotos(),status:b.dataset.st}); toast('옮겼어요'); await refresh(); });
+  const ms=$('#moveSel'); if(ms) ms.onchange=()=>{ if(ms.value) moveSel(ms.value) };
+  const ok=$('#okBtn'); if(ok) ok.onclick=async()=>{ await api('/api/op',{type:'confirm',faces:selFaces()}); await refresh(); };
+  const nb=$('#notBtn'); if(nb) nb.onclick=async()=>{ await api('/api/op',{type:'move_faces',faces:selFaces(),target:null}); toast('이 아이 폴더에서 뺐어요'); await refresh(); };
+  $('#clrBtn').onclick=()=>{sel.clear();paintSel();renderActions()};
+}
+async function moveSel(target){
+  const faces = selFaces(); if(!faces.length) return;
+  await api('/api/op',{type:'move_faces',faces,target});
+  const t = V.clusters.find(x=>x.key===target);
+  toast(`${faces.length}개를 ${t?clusterName(t):'새 아이'}(으)로 옮겼어요`);
+  await refresh();
+}
+$('#zoom').oninput = e => document.documentElement.style.setProperty('--tile', e.target.value+'px');
+
+/* ---------------- 크게 보기 ---------------- */
+let lbIdx=-1;
+function openLightbox(i){ if(i<0)return; lbIdx=i; $('#lightbox').classList.remove('hidden'); drawLb(); }
+function drawLb(){
+  const t=tileList[lbIdx]; const p=V.photos[t.pid];
+  $('#lbImg').src=`/full?id=${p.id}&boxes=1`;
+  const info=[p.rel]; if(p.closed)info.push(`눈 감음 ${p.closed}명`); if(p.blurry)info.push('흔들림'); if(p.gsize>1)info.push(`비슷한 컷 ${p.gsize}장 묶음`);
+  $('#lbInfo').textContent = `${lbIdx+1} / ${tileList.length} · ` + info.join(' · ');
+  let h=`<button id="lbPrev">← 이전</button>`;
+  if (cur.kind==='cat') h += `<button data-st="best">⭐ 베스트로</button><button data-st="check">확인 필요로</button><button data-st="dup">빼기</button>`;
+  h += `<button id="lbNext">다음 →</button><button id="lbClose">닫기 (Esc)</button>`;
+  $('#lbBar').innerHTML=h;
+  $('#lbPrev').onclick=()=>stepLb(-1); $('#lbNext').onclick=()=>stepLb(1); $('#lbClose').onclick=closeLb;
+  $('#lbBar').querySelectorAll('[data-st]').forEach(b=>b.onclick=async()=>{ await api('/api/op',{type:'set_status',ids:[p.id],status:b.dataset.st}); toast('바꿨어요'); V=await api('/api/view'); stepLb(1,true); });
+}
+function stepLb(d, changed){ const n=lbIdx+d; if(n<0||n>=tileList.length){ if(changed){closeLb()} return;} lbIdx=n; drawLb(); }
+function closeLb(){ $('#lightbox').classList.add('hidden'); refresh(true); }
+document.addEventListener('keydown', e=>{
+  if ($('#lightbox').classList.contains('hidden')) {
+    if (e.key==='Escape'){ sel.clear(); paintSel(); renderActions(); }
+    return;
+  }
+  if (e.key==='ArrowRight') stepLb(1); else if (e.key==='ArrowLeft') stepLb(-1); else if (e.key==='Escape') closeLb();
+});
+
+/* ---------------- 내보내기 ---------------- */
+$('#exportBtn').onclick = ()=>{
+  const unnamed = V.clusters.filter(x=>!x.ignored && !x.name).length;
+  const out = V.folder.replace(/[\\/]+$/,'') + '_정리';
+  modal(`<h1>내보내기</h1>
+    <p class="lead">원본 폴더 옆에 정리된 폴더를 새로 만들어요. 원본은 그대로예요.</p>
+    <div class="path set" style="margin-bottom:16px">${esc(out)}</div>
+    <div class="hint" style="line-height:1.8">
+      1. 베스트컷 · 2. 확인 필요 · 3. 아이별 · 4. 얼굴 없음 폴더가 생겨요.<br>
+      아이별 폴더는 같은 사진을 공간 차지 없이 연결해 둬요. 여러 아이가 나온 사진은 아이마다 다 들어가요.<br>
+      ${unnamed?`<b style="color:var(--warn)">이름 안 붙인 아이가 ${unnamed}명 있어요.</b> "이름 미지정" 폴더로 나가고, 명단에는 저장되지 않아요.<br>`:''}
+      이름 붙인 아이 얼굴은 <b>${esc(V.klass)}</b> 명단에 저장돼서 다음부터 자동으로 나눠져요.
+    </div>
+    <div id="exProg" class="hidden"><div class="bar"><div id="exBar"></div></div><div class="hint" id="exMsg"></div></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:22px" id="exBtns">
+      <button onclick="closeModal()">취소</button><button class="primary" id="exGo">내보내기</button></div>`);
+  $('#exGo').onclick = async ()=>{
+    $('#exGo').disabled=true; $('#exProg').classList.remove('hidden');
+    try{ await api('/api/export',{out}); }catch(e){ toast(e.message); return; }
+    const tick = async ()=>{
+      const st=await api('/api/status'); const x=st.export;
+      if (x.total) { $('#exBar').style.width=(100*x.done/x.total)+'%'; $('#exMsg').textContent=`${x.done} / ${x.total}장`; }
+      if (x.phase==='exported'){
+        $('#exBar').style.width='100%';
+        $('#exMsg').innerHTML = `끝났어요! 아이 ${x.kids}명 폴더를 만들었어요.`;
+        $('#exBtns').innerHTML = `<button onclick="closeModal();refresh()">닫기</button><button class="primary" id="openOut">폴더 열기</button>`;
+        $('#openOut').onclick=()=>api('/api/open',{path:x.out});
+        return;
+      }
+      if (x.phase==='error'){ $('#exMsg').textContent=x.msg; return; }
+      setTimeout(tick,500);
+    };
+    tick();
+  };
+};
+
+/* ---------------- 명단 관리 ---------------- */
+function modal(h){ $('#modalCard').innerHTML=h; $('#modal').classList.remove('hidden'); }
+function closeModal(){ $('#modal').classList.add('hidden'); }
+$('#modal').onclick = e=>{ if(e.target.id==='modal') closeModal() };
+$('#rosterBtn').onclick = ()=>rosterModal($('#klass').value);
+async function rosterModal(klass){
+  const st = await api('/api/status');
+  if (!st.classes.length){ modal(`<h1>얼굴 명단</h1><p class="lead">아직 저장된 반이 없어요. 사진을 정리하고 내보내면 이름 붙인 아이들이 여기 저장돼요.</p><div style="text-align:right"><button onclick="closeModal()">닫기</button></div>`); return; }
+  if (!st.classes.includes(klass)) klass = st.classes[0];
+  const r = await api('/api/roster?klass='+encodeURIComponent(klass));
+  modal(`<h1>얼굴 명단</h1>
+    <p class="lead">아이 얼굴 정보는 이 컴퓨터에만 저장돼요. 졸업하거나 반이 바뀐 아이는 지워주세요.</p>
+    <div class="row"><select id="rkSel" style="flex:1">${st.classes.map(c=>`<option ${c===klass?'selected':''}>${esc(c)}</option>`).join('')}</select>
+    <button id="delClass">이 반 명단 전체 삭제</button></div>
+    <div class="plist">${r.people.map(p=>`<div class="pcard">${p.avatar?`<img src="data:image/jpeg;base64,${p.avatar}">`:'<div class="ph"></div>'}<div class="nm">${esc(p.name)}</div><div class="sm">얼굴 ${p.n}개 · ${esc(p.updated||'')}</div><button data-del="${esc(p.name)}">삭제</button></div>`).join('') || '<div class="hint">명단이 비어 있어요</div>'}</div>
+    <div style="text-align:right"><button onclick="closeModal()">닫기</button></div>`);
+  $('#rkSel').onchange=e=>rosterModal(e.target.value);
+  $('#delClass').onclick=async()=>{ if(!confirm(`${klass} 명단을 전부 지울까요? 되돌릴 수 없어요.`))return; await api('/api/roster/delete_class',{klass}); toast('삭제했어요'); closeModal(); loadStart(); };
+  document.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{ const name=b.dataset.del; if(!confirm(`${name}의 얼굴 정보를 지울까요?`))return; await api('/api/roster/delete_person',{klass,name}); rosterModal(klass); });
+}
+
+loadStart();
+</script>
+</body>
+</html>
