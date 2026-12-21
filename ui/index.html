@@ -68,8 +68,16 @@ main{overflow:auto;position:relative}
 .mhead h2{margin:0;font-size:19px}
 .mhead .desc{color:var(--sub);margin-top:6px;font-size:13px}
 .mhead img.av{width:48px;height:48px;border-radius:50%;object-fit:cover}
-.namebox{display:flex;gap:6px}
-.namebox input{width:180px}
+.namebox{display:flex;gap:6px;align-items:center}
+.combo{position:relative;display:flex}
+.combo input{width:230px;border-top-right-radius:0;border-bottom-right-radius:0}
+.combo .cbtn{border-left:none;border-top-left-radius:0;border-bottom-left-radius:0;padding:8px 10px}
+.clist{position:absolute;top:100%;left:0;margin-top:4px;width:280px;max-height:360px;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.12);z-index:30;padding:4px}
+.clist .it{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;cursor:pointer}
+.clist .it:hover,.clist .it.hi{background:var(--soft)}
+.clist .it img,.clist .it .ph{width:28px;height:28px;border-radius:50%;object-fit:cover;background:var(--soft);flex:none}
+.clist .it .ct{margin-left:auto;color:var(--sub);font-size:12px}
+.clist .none{padding:10px;color:var(--sub);font-size:13px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--tile,170px),1fr));gap:10px;padding:16px 20px 110px}
 .tile{position:relative;border-radius:10px;overflow:hidden;background:var(--soft);cursor:pointer;border:3px solid transparent;aspect-ratio:1/1}
 .tile.photo{aspect-ratio:1/1;background:#2b2a26}
@@ -84,7 +92,8 @@ main{overflow:auto;position:relative}
 .sectionlabel{grid-column:1/-1;font-weight:600;color:var(--sub);font-size:13px;margin-top:6px}
 .empty{padding:60px 20px;text-align:center;color:var(--sub)}
 .actionbar{position:fixed;left:calc(135px + 50%);transform:translateX(-50%);bottom:18px;background:var(--ink);color:#fff;border-radius:14px;padding:10px 12px;display:flex;gap:8px;align-items:center;box-shadow:0 10px 30px rgba(0,0,0,.2);z-index:20}
-.actionbar button{background:#3c3a35;border-color:#3c3a35;color:#fff}
+.actionbar button{background:#3c3a35;border-color:#3c3a35;color:#fff;white-space:nowrap}
+.actionbar .n{white-space:nowrap}
 .actionbar button:hover{background:#4d4a44}
 .actionbar button.primary{background:var(--accent);border-color:var(--accent)}
 .actionbar select{background:#3c3a35;color:#fff;border-color:#55524b}
@@ -348,16 +357,17 @@ function renderMain(){
     fs.sort((a,b)=> (a.f.sure-b.f.sure) || (a.p.id-b.p.id));
     const unsure = fs.filter(x=>!x.f.sure).length;
     const roster = V.clusters.filter(x=>x.name && x.key!==c.key);
-    head = isAmb ? `<div class="top"><h2>애매한 사진 <span style="color:var(--sub);font-weight:400">${fs.length}장</span></h2></div>
-      <div class="desc">얼굴이나 옷으로 누군지 확신하지 못한 사진이에요. 노란 네모가 그 아이예요. 골라서 아래 "다른 아이로 옮기기"를 누르거나, 왼쪽 아이에게 끌어다 놓으면 돼요.</div>` : `<div class="top">
+    const combo = `<div class="namebox"><div class="combo"><input id="nameIn" autocomplete="off" value="${isAmb?'':esc(c.name||'')}" placeholder="${isAmb?'옮길 아이 이름 (▾ 눌러서 고르기)':'이름 입력 또는 ▾ 눌러서 고르기'}"><button class="cbtn" id="comboBtn" title="아이 목록">▾</button><div class="clist hidden" id="comboList"></div></div><button class="primary" id="nameOk">${isAmb?'옮기기':'저장'}</button></div>`;
+    const pickBtns = `<div class="combo"><button id="mvBtn">➜ 다른 아이로 옮기기 ▾</button></div><div class="combo"><button id="cpBtn">＋ 다른 아이에게도 넣기 ▾</button><div class="clist hidden" id="pickList" style="left:auto;right:0"></div></div>`;
+    head = isAmb ? `<div class="top"><h2>애매한 사진 <span style="color:var(--sub);font-weight:400">${fs.length}장</span></h2>${combo}<span style="flex:1"></span>${pickBtns}</div>
+      <div class="desc">얼굴이나 옷으로 누군지 확신하지 못한 사진이에요. 노란 네모가 그 아이예요. 사진을 고른 뒤 위에서 이름을 고르거나, 왼쪽 아이에게 끌어다 놓으면 돼요.</div>` : `<div class="top">
       ${c.cover?`<img class="av" src="/face?id=${c.cover[0]}&f=${c.cover[1]}&s=120">`:''}
-      <div class="namebox"><input id="nameIn" value="${esc(c.name||'')}" placeholder="이름을 붙여주세요" list="nameList"><datalist id="nameList">${roster.map(r=>`<option value="${esc(r.name)}">`).join('')}</datalist><button class="primary" id="nameOk">저장</button></div>
+      ${combo}
       <span style="color:var(--sub)">${fs.length}장</span>
       <span style="flex:1"></span>
-      <select id="mergeSel"><option value="">다른 아이와 합치기…</option>${V.clusters.filter(x=>x.key!==c.key&&!x.ignored).map(x=>`<option value="${esc(x.key)}">${esc(clusterName(x))}</option>`).join('')}</select>
-      <button id="ignoreBtn">${c.ignored?'다시 보이기':'아이 아님 (숨기기)'}</button>
+      ${pickBtns}
     </div>
-    <div class="desc">${unsure?`앞쪽 <b>${unsure}장</b>은 얼굴이나 옷이 헷갈린 사진이에요. 다른 아이면 골라서 옮겨주세요. `:''}노란 네모가 이 아이예요. 잘못 들어간 사진은 클릭해서 고른 뒤 아래 버튼으로 옮기거나, 왼쪽 아이에게 끌어다 놓으면 돼요. 두 번 클릭하면 크게 보여요.</div>`;
+    <div class="desc">${unsure?`앞쪽 <b>${unsure}장</b>은 얼굴이나 옷이 헷갈린 사진이에요. `:''}노란 네모가 이 아이예요. <b>사진을 고르고</b> 이름을 고르면 고른 사진만 그 아이로 옮겨지고, <b>아무것도 안 고르고</b> 이름을 고르면 이 묶음 전체가 그 아이로 합쳐져요. 두 번 클릭하면 크게 보여요.</div>`;
     tileList = fs.map(x=>({k:`f${x.p.id}_${x.fi}`, pid:x.p.id, fi:x.fi}));
     if (isAmb) fs.forEach(x=>x.f.sure=true);
     let lastSure=null;
@@ -376,19 +386,76 @@ function renderMain(){
     el.ondragstart = e => { if(!sel.has(el.dataset.k)){sel.clear();sel.add(el.dataset.k);paintSel();renderActions()} e.dataTransfer.setData('text/plain','x') };
   });
   paintSel();
-  if (cur.kind==='cluster' && cur.key!=='amb'){
-    const save = async ()=>{ const name=$('#nameIn').value.trim();
-      const exist = V.clusters.find(x=>x.key!==cur.key && x.name===name);
-      await api('/api/op',{type:'rename',key:cur.key,name});
-      if (exist){ cur={kind:'cluster',key:exist.key}; toast(`"${name}"(으)로 합쳤어요`) } else toast('이름을 저장했어요');
-      await refresh(); };
-    $('#nameOk').onclick = save;
-    $('#nameIn').onkeydown = e=>{ if(e.key==='Enter') save() };
-    $('#mergeSel').onchange = async e=>{ const dst=e.target.value; if(!dst)return;
-      await api('/api/op',{type:'merge',src:cur.key,dst}); cur={kind:'cluster',key:dst}; toast('합쳤어요'); await refresh(); };
-    $('#ignoreBtn').onclick = async ()=>{ const c=V.clusters.find(x=>x.key===cur.key);
-      await api('/api/op',{type:'ignore',key:cur.key,value:!c.ignored}); toast(c.ignored?'다시 보이게 했어요':'숨겼어요. 아이별 폴더에서 빠져요'); await refresh(); };
-  }
+  if (cur.kind==='cluster'){ setupCombo(); setupPickBtns(); }
+}
+
+/* 이름 칸: 입력하거나 ▾로 아이 목록에서 고르기 */
+function setupCombo(){
+  const inp=$('#nameIn'), list=$('#comboList'); let hi=-1, items=[];
+  const isAmb = cur.key==='amb';
+  const draw = ()=>{
+    const q = inp.value.trim();
+    const cand = V.clusters.filter(x=>!x.ignored && x.key!==cur.key);
+    items = q && q!==(V.clusters.find(x=>x.key===cur.key)||{}).name ? cand.filter(x=>clusterName(x).includes(q)) : cand;
+    list.innerHTML = items.length ? items.map((x,i)=>`<div class="it ${i===hi?'hi':''}" data-key="${esc(x.key)}">${x.cover?`<img src="/face?id=${x.cover[0]}&f=${x.cover[1]}&s=96">`:'<div class="ph"></div>'}<span>${esc(clusterName(x))}</span><span class="ct">${x.count}</span></div>`).join('')
+      : `<div class="none">${q?`"${esc(q)}" 아이가 없어요. 저장을 누르면 ${isAmb||sel.size?'새 아이로 옮겨요':'이 이름으로 저장해요'}`:'아이가 없어요'}</div>`;
+    list.querySelectorAll('.it').forEach(el=>el.onmousedown=e=>{ e.preventDefault(); pick(el.dataset.key); });
+  };
+  const open = ()=>{ hi=-1; draw(); list.classList.remove('hidden'); };
+  const close = ()=> list.classList.add('hidden');
+  const pick = async key=>{
+    close();
+    const t = V.clusters.find(x=>x.key===key);
+    if (sel.size){ await moveSel(key); return; }
+    if (isAmb){ toast('옮길 사진을 먼저 골라주세요'); return; }
+    await api('/api/op',{type:'merge',src:cur.key,dst:key});
+    cur={kind:'cluster',key}; toast(`${clusterName(t)}(으)로 합쳤어요`); await refresh();
+  };
+  const save = async ()=>{
+    const name = inp.value.trim(); if(!name) return;
+    const exist = V.clusters.find(x=>x.key!==cur.key && !x.ignored && (x.name===name || clusterName(x)===name));
+    if (exist){ await pick(exist.key); return; }
+    if (sel.size || isAmb){
+      if (!sel.size){ toast('옮길 사진을 먼저 골라주세요'); return; }
+      await api('/api/op',{type:'move_faces',faces:selFaces(),target:'new',new_name:name});
+      toast(`${sel.size}장을 새 아이 "${name}"(으)로 옮겼어요`); await refresh(); return;
+    }
+    await api('/api/op',{type:'rename',key:cur.key,name}); toast('이름을 저장했어요'); await refresh();
+  };
+  $('#comboBtn').onclick = ()=>{ list.classList.contains('hidden') ? (inp.focus(), open()) : close(); };
+  inp.onfocus = open; inp.oninput = ()=>{ hi=-1; draw(); list.classList.remove('hidden'); };
+  inp.onblur = ()=>setTimeout(close,150);
+  inp.onkeydown = e=>{
+    if (e.key==='ArrowDown'){ hi=Math.min(items.length-1,hi+1); draw(); e.preventDefault(); }
+    else if (e.key==='ArrowUp'){ hi=Math.max(-1,hi-1); draw(); e.preventDefault(); }
+    else if (e.key==='Enter'){ if(hi>=0&&items[hi]) pick(items[hi].key); else save(); }
+    else if (e.key==='Escape'){ close(); inp.blur(); }
+  };
+  $('#nameOk').onclick = save;
+}
+
+/* 고른 사진을 다른 아이로 옮기기 / 다른 아이에게도 넣기(복사) */
+function setupPickBtns(){
+  const list=$('#pickList'); let mode=null;
+  const show = m=>{
+    if (!sel.size){ toast('사진을 먼저 골라주세요'); return; }
+    if (mode===m && !list.classList.contains('hidden')){ list.classList.add('hidden'); return; }
+    mode=m;
+    const cand = V.clusters.filter(x=>!x.ignored && x.key!==cur.key);
+    list.innerHTML = `<div class="none">${m==='move'?'옮길 아이를 고르세요':'같이 넣을 아이를 고르세요 (여기에도 그대로 남아요)'}</div>`
+      + cand.map(x=>`<div class="it" data-key="${esc(x.key)}">${x.cover?`<img src="/face?id=${x.cover[0]}&f=${x.cover[1]}&s=96">`:'<div class="ph"></div>'}<span>${esc(clusterName(x))}</span><span class="ct">${x.count}</span></div>`).join('')
+      + (m==='move'?`<div class="it" data-key="new"><div class="ph"></div><span>➕ 새 아이로 분리</span></div>`:'');
+    list.querySelectorAll('.it').forEach(el=>el.onclick=async()=>{
+      list.classList.add('hidden');
+      if (mode==='move') await moveSel(el.dataset.key);
+      else { const ids=selPhotos(); await api('/api/op',{type:'assign_photos',ids,target:el.dataset.key});
+             const t=V.clusters.find(x=>x.key===el.dataset.key); toast(`${ids.length}장을 ${clusterName(t)}에게도 넣었어요`); await refresh(); }
+    });
+    list.classList.remove('hidden');
+  };
+  $('#mvBtn').onclick = ()=>show('move');
+  $('#cpBtn').onclick = ()=>show('copy');
+  document.addEventListener('click', e=>{ if(!e.target.closest('#pickList,#mvBtn,#cpBtn')) list.classList.add('hidden'); }, {once:true, capture:true});
 }
 
 function clickTile(k, e){

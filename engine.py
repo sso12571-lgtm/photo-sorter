@@ -907,9 +907,14 @@ class Session:
             elif t in ("move_faces", "assign_photos"):
                 target = o.get("target")
                 if target == "new":
-                    n = 1 + max([int(k[2:]) for k in self.clusters if k.startswith("c:")] or [0])
-                    target = "c:%d" % n
-                    self.clusters[target] = {"name": None, "ignored": False, "known": False}
+                    nm = (o.get("new_name") or "").strip() or None
+                    exist = next((k for k, c in self.clusters.items() if nm and c["name"] == nm), None)
+                    if exist:
+                        target = exist
+                    else:
+                        n = 1 + max([int(k[2:]) for k in self.clusters if k.startswith("c:")] or [0])
+                        target = "c:%d" % n
+                        self.clusters[target] = {"name": nm, "ignored": False, "known": False}
                 if t == "move_faces":   # [[pid, fi, 원래묶음], ...]  fi == -1 이면 직접 넣은 사진
                     for item in o["faces"]:
                         pid, fi = item[0], item[1]
