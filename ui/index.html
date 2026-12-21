@@ -298,7 +298,7 @@ function renderSide(){
   const vis = V.clusters.filter(x=>!x.ignored), hid = V.clusters.filter(x=>x.ignored);
   const named = vis.filter(x=>x.name).length;
   const row = x => `<div class="nav ${cur.kind==='cluster'&&cur.key===x.key?'on':''}" data-cl="${esc(x.key)}">
-      ${x.cover?`<img class="av" loading="lazy" src="/face?id=${x.cover[0]}&f=${x.cover[1]}&s=96">`:`<div class="ic">👤</div>`}
+      ${x.cover?`<img class="av" loading="lazy" src="/face?sid=${V.sid}&id=${x.cover[0]}&f=${x.cover[1]}&s=96">`:`<div class="ic">👤</div>`}
       <div class="nm ${x.name?'':'unnamed'}">${esc(clusterName(x))}</div>
       ${x.unsure?`<span class="badge" title="확인이 필요한 사진">${x.unsure}</span>`:''}<span class="ct">${x.count}</span></div>`;
   let h = `<h3>아이들 (${named}/${vis.length}명 이름 붙임)</h3>`;
@@ -348,7 +348,7 @@ function renderMain(){
     const ps = cur.key==='all' ? V.photos.slice() : V.photos.filter(p => cur.key==='noface' ? (kept(p) && !hasKid(p) && !isPending(p)) : p.status===cur.key);
     head = `<div class="top"><h2>${desc[0]} <span style="color:var(--sub);font-weight:400">${ps.length}장</span></h2></div><div class="desc">${desc[1]}</div>`;
     tileList = ps.map(p=>({k:'p'+p.id, pid:p.id}));
-    body = ps.map(p=>`<div class="tile photo" draggable="true" data-k="p${p.id}"><img loading="lazy" src="/thumb?id=${p.id}&s=360"><div class="tags">${photoTags(p)}</div></div>`).join('');
+    body = ps.map(p=>`<div class="tile photo" draggable="true" data-k="p${p.id}"><img loading="lazy" src="/thumb?sid=${V.sid}&id=${p.id}&s=360"><div class="tags">${photoTags(p)}</div></div>`).join('');
   } else {
     const isAmb = cur.key==='amb';
     const c = isAmb ? {key:'amb', name:'애매한 사진', ignored:false, cover:null} : V.clusters.find(x=>x.key===cur.key);
@@ -362,7 +362,7 @@ function renderMain(){
     const pickBtns = `<div class="combo"><button id="mvBtn">➜ 다른 아이로 옮기기 ▾</button></div><div class="combo"><button id="cpBtn">＋ 다른 아이에게도 넣기 ▾</button><div class="clist hidden" id="pickList" style="left:auto;right:0"></div></div>`;
     head = isAmb ? `<div class="top"><h2>애매한 사진 <span style="color:var(--sub);font-weight:400">${fs.length}장</span></h2>${combo}<span style="flex:1"></span>${pickBtns}</div>
       <div class="desc">얼굴이나 옷으로 누군지 확신하지 못한 사진이에요. 노란 네모가 그 아이예요. 사진을 고른 뒤 위에서 이름을 고르거나, 왼쪽 아이에게 끌어다 놓으면 돼요.</div>` : `<div class="top">
-      ${c.cover?`<img class="av" src="/face?id=${c.cover[0]}&f=${c.cover[1]}&s=120">`:''}
+      ${c.cover?`<img class="av" src="/face?sid=${V.sid}&id=${c.cover[0]}&f=${c.cover[1]}&s=120">`:''}
       ${combo}
       <span style="color:var(--sub)">${fs.length}장</span>
       <span style="flex:1"></span>
@@ -377,7 +377,7 @@ function renderMain(){
       let lab='';
       if (lastSure!==x.f.sure){ lab = `<div class="sectionlabel">${x.f.sure?'확실한 사진':'헷갈린 사진 — 확인해 주세요'}</div>`; lastSure=x.f.sure; }
       const note = x.f.note ? `<span class="${x.f.note==='옷이 달라요'?'b':'w'}">${x.f.note}</span>` : (!x.f.sure?'<span class="w">애매</span>':'');
-      return lab+`<div class="tile photo" draggable="true" data-k="f${x.p.id}_${x.fi}"><img loading="lazy" src="/thumb?id=${x.p.id}&s=360${x.fi>=0?'&hl='+x.fi:''}"><div class="tags">${isAmb?'':note}</div></div>`;
+      return lab+`<div class="tile photo" draggable="true" data-k="f${x.p.id}_${x.fi}"><img loading="lazy" src="/thumb?sid=${V.sid}&id=${x.p.id}&s=360${x.fi>=0?'&hl='+x.fi:''}"><div class="tags">${isAmb?'':note}</div></div>`;
     }).join('');
     if (unsure===0 || unsure===fs.length) body = body.replace(/<div class="sectionlabel">.*?<\/div>/,'');
   }
@@ -401,7 +401,7 @@ function setupCombo(){
     const q = inp.value.trim();
     const cand = V.clusters.filter(x=>!x.ignored && x.key!==cur.key);
     items = q && q!==(V.clusters.find(x=>x.key===cur.key)||{}).name ? cand.filter(x=>clusterName(x).includes(q)) : cand;
-    list.innerHTML = items.length ? items.map((x,i)=>`<div class="it ${i===hi?'hi':''}" data-key="${esc(x.key)}">${x.cover?`<img src="/face?id=${x.cover[0]}&f=${x.cover[1]}&s=96">`:'<div class="ph"></div>'}<span>${esc(clusterName(x))}</span><span class="ct">${x.count}</span></div>`).join('')
+    list.innerHTML = items.length ? items.map((x,i)=>`<div class="it ${i===hi?'hi':''}" data-key="${esc(x.key)}">${x.cover?`<img src="/face?sid=${V.sid}&id=${x.cover[0]}&f=${x.cover[1]}&s=96">`:'<div class="ph"></div>'}<span>${esc(clusterName(x))}</span><span class="ct">${x.count}</span></div>`).join('')
       : `<div class="none">${q?`"${esc(q)}" 아이가 없어요. 저장을 누르면 ${isAmb||sel.size?'새 아이로 옮겨요':'이 이름으로 저장해요'}`:'아이가 없어요'}</div>`;
     list.querySelectorAll('.it').forEach(el=>el.onmousedown=e=>{ e.preventDefault(); pick(el.dataset.key); });
   };
@@ -447,7 +447,7 @@ function setupPickBtns(){
     mode=m;
     const cand = V.clusters.filter(x=>!x.ignored && x.key!==cur.key);
     list.innerHTML = `<div class="none">${m==='move'?'옮길 아이를 고르세요':'같이 넣을 아이를 고르세요 (여기에도 그대로 남아요)'}</div>`
-      + cand.map(x=>`<div class="it" data-key="${esc(x.key)}">${x.cover?`<img src="/face?id=${x.cover[0]}&f=${x.cover[1]}&s=96">`:'<div class="ph"></div>'}<span>${esc(clusterName(x))}</span><span class="ct">${x.count}</span></div>`).join('')
+      + cand.map(x=>`<div class="it" data-key="${esc(x.key)}">${x.cover?`<img src="/face?sid=${V.sid}&id=${x.cover[0]}&f=${x.cover[1]}&s=96">`:'<div class="ph"></div>'}<span>${esc(clusterName(x))}</span><span class="ct">${x.count}</span></div>`).join('')
       + (m==='move'?`<div class="it" data-key="new"><div class="ph"></div><span>➕ 새 아이로 분리</span></div>`:'');
     list.querySelectorAll('.it').forEach(el=>el.onclick=async()=>{
       list.classList.add('hidden');
@@ -520,14 +520,14 @@ function openLightbox(i){ if(i<0)return; lbIdx=i; lbPid=tileList[i].pid; $('#lig
 function lbFrames(){ const p=V.photos[lbPid]; return V.groups[p.group] || [p.id]; }
 function drawLb(){
   const p=V.photos[lbPid]; const frames=lbFrames(); const fi=frames.indexOf(p.id);
-  $('#lbImg').src=`/full?id=${p.id}&boxes=1`;
+  $('#lbImg').src=`/full?sid=${V.sid}&id=${p.id}&boxes=1`;
   const info=[p.rel]; if(p.blurry)info.push('핀 나감'); if(!p.ok)info.push(`읽기 실패: ${p.err||''}`);
   $('#lbInfo').textContent = `${lbIdx+1} / ${tileList.length}번째 · ` + info.join(' · ');
   const isBest = p.status==='best';
   $('#lbBest').className = 'bestbtn' + (isBest?' on':'');
   $('#lbBest').textContent = isBest ? '★ 베스트컷' : '☆ 이걸 베스트컷으로';
   $('#lbStrip').innerHTML = frames.length>1 ? frames.map(id=>{const q=V.photos[id];
-      return `<img data-id="${id}" class="${id===p.id?'cur':''} ${q.status==='best'||q.status==='check'?'isbest':''}" src="/thumb?id=${id}&s=200" title="${esc(q.rel)}">`}).join('')
+      return `<img data-id="${id}" class="${id===p.id?'cur':''} ${q.status==='best'||q.status==='check'?'isbest':''}" src="/thumb?sid=${V.sid}&id=${id}&s=200" title="${esc(q.rel)}">`}).join('')
     + `<span class="striphint">비슷한 컷 ${fi+1} / ${frames.length} · ← → 로 넘기기</span>` : '';
   $('#lbStrip').querySelectorAll('img').forEach(im=>im.onclick=()=>{ lbPid=+im.dataset.id; drawLb(); });
   $('#lbOut').classList.toggle('hidden', cur.kind!=='cat');

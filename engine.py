@@ -926,6 +926,7 @@ class Session:
                                   "note": f.get("cloth_note")}
                                  for f in p["faces"]]} for p in self.photos]
             return {"folder": self.folder, "klass": self.klass, "clusters": clusters, "photos": photos,
+                    "sid": os.path.basename(self.dir) + "-" + str(len(self.photos)),
                     "amb": counts.get(AMB, 0),
                     "groups": self.groups}
 
