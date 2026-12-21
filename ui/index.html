@@ -180,6 +180,7 @@ main{overflow:auto;position:relative}
     <span class="title">사진 분별기</span>
     <span class="meta" id="hMeta"></span>
     <div class="zoom">크기 <input type="range" id="zoom" min="110" max="320" value="170"></div>
+    <button id="rememberBtn" title="이름 붙인 아이 얼굴을 반 명단에 저장해요">💾 얼굴 기억하기</button>
     <button id="exportBtn" class="primary">내보내기</button>
   </header>
   <aside id="side"></aside>
@@ -552,6 +553,13 @@ document.addEventListener('keydown', e=>{
   else if (e.key===' ') { e.preventDefault(); $('#lbBest').click(); }
   else if (e.key==='Escape') closeLb();
 });
+
+$('#rememberBtn').onclick = async ()=>{
+  const named = V.clusters.filter(x=>x.name && !x.ignored).length;
+  if (!named){ toast('아직 이름 붙인 아이가 없어요'); return; }
+  const r = await api('/api/remember',{});
+  toast(`${r.klass} 명단에 ${r.n}명 얼굴을 저장했어요. 다른 폴더에서도 알아봐요`);
+};
 
 /* ---------------- 내보내기 ---------------- */
 $('#exportBtn').onclick = ()=>{

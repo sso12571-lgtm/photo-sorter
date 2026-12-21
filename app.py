@@ -213,6 +213,11 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/api/op":
             s.op(b)
             return self._send(200, {"ok": True})
+        if u.path == "/api/remember":
+            with s.lock:
+                s.sync_roster()
+            r = engine.Roster(s.klass)
+            return self._send(200, {"ok": True, "n": len(r.people), "klass": s.klass})
         if u.path == "/api/reset":
             s.reset_state()
             return self._send(200, {"ok": True})
