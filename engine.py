@@ -1,9 +1,10 @@
 """
-사진 분별 엔진
-- 사진을 한 번만 읽으면서 흔들림 점수, 얼굴 위치, 눈 감음, 얼굴 특징을 모두 기록
-- 비슷한 연사 컷끼리 묶어서 베스트 한 장 고르기
-- 얼굴별로 묶고, 반별 얼굴 명단과 비교해 이름 자동 지정
-- 내보내기: 원본은 그대로, 정리 폴더에 복사 + 아이별 폴더는 하드링크
+사진 분별 엔진 (v2)
+1. 사진마다 주인공 찾기: 제일 큰 얼굴 기준, 크기·초점이 비슷하면 같이 찍은 주인공, 확 작거나 흐리면 배경
+2. 주인공 얼굴로 아이별 분류 (혼자 또렷하게 나온 컷부터 묶음을 만들고 나머지를 맞춰 넣음)
+3. 얼굴 + 옷(같은 날 안에서) 더블 체크
+4. 비슷한 연사 컷 중 베스트: 핀 → 눈 뜸 → 수평 순서. 눈 감음/아래 보기로 버리지 않음
+5. 내보내기: 베스트만 정리 폴더로 복사, 아이별 폴더는 하드링크
 """
 import base64
 import hashlib
@@ -27,17 +28,25 @@ except Exception:
     pass
 
 # ---------------------------------------------------------------- 설정값
+CACHE_VERSION = 2
 ANALYZE_SIDE = 1600          # 분석용 이미지 긴 변
-MIN_FACE_PX = 36             # 이보다 작은 얼굴은 '얼굴 있음'으로만 치고 아이 구분엔 안 씀
+MIN_FACE_PX = 36             # 주인공이 되려면 최소 이 크기(분석 이미지 기준 px)
 EYE_MIN_FACE_PX = 48         # 이보다 작은 얼굴은 눈 판정 생략
 BLINK_CLOSED = 0.55          # 눈 감음 판정 기준 (0~1)
-BLUR_THRESHOLD = 45.0        # 이보다 낮으면 흔들림/초점 나감
+LOOKDOWN = 0.25              # 이 이상 아래를 보면 눈 감음으로 치지 않음
+COSUBJECT_SIZE = 0.65        # 주인공 얼굴의 이 비율 이상 크기면 같이 찍은 주인공 후보
+COSUBJECT_FOCUS = 0.45       # 그리고 초점이 주인공의 이 비율 이상이면 같이 찍은 주인공
+FACE_BLUR = 18.0             # 주인공 얼굴 선명도가 이보다 낮으면 핀 나감
+PHOTO_BLUR = 45.0            # 얼굴 없는 사진의 흔들림 기준
+TILT_OK = 3.0                # 이 각도(도) 이하면 수평 맞음
 BURST_GAP_SEC = 3.0          # 연사로 볼 최대 시간 간격
 BURST_SIM = 0.72             # 연사로 볼 최소 화면 유사도
 BURST_SIM_NOTIME = 0.86      # 촬영시각이 없을 때 유사도 기준
 MATCH_SIM = 0.40             # 명단과 같은 아이로 볼 최소 유사도
 SURE_SIM = 0.50              # 이 이상이면 확실
 CLUSTER_SIM = 0.45           # 처음 보는 얼굴끼리 묶는 기준
+CLOTH_SURE = 0.80            # 옷 색이 이만큼 비슷하면 같은 옷
+CLOTH_MARGIN = 0.12          # 다른 아이 옷보다 이만큼 더 비슷해야 옷으로 판단
 ROSTER_MAX_PER_PERSON = 60
 IMG_EXT = {".jpg", ".jpeg", ".png", ".heic", ".webp", ".bmp"}
 
@@ -131,9 +140,8 @@ def _models():
             from mediapipe.tasks.python import BaseOptions, vision
             with open(os.path.join(MODELS, "face_landmarker.task"), "rb") as fh:
                 lm_buf = fh.read()
-            opts = vision.FaceLandmarkerOptions(
-                base_options=BaseOptions(model_asset_buffer=lm_buf),
-                output_face_blendshapes=True, num_faces=1)
+            opts = vision.FaceLandmarkerOptions(base_options=BaseOptions(model_asset_buffer=lm_buf),
+                                                output_face_blendshapes=True, num_faces=1)
             lm = vision.FaceLandmarker.create_from_options(opts)
         except Exception as e:  # 눈 판정 없이도 동작하게
             log_error("눈 판정 모델 로드 실패: %r" % e)
@@ -142,8 +150,8 @@ def _models():
     return m
 
 
-def _blink(lm, rgb, box):
-    """얼굴 주변을 잘라 눈 감음 정도(0~1)를 반환. 판정 불가면 None."""
+def _eyes(lm, rgb, box):
+    """얼굴 주변을 잘라 (눈 감음 정도, 아래 보는 정도) 반환. 판정 불가면 (None, None)"""
     import mediapipe as mp
     H, W = rgb.shape[:2]
     x, y, w, h = box
@@ -152,20 +160,19 @@ def _blink(lm, rgb, box):
     x1, y1 = int(min(W, cx + s / 2)), int(min(H, cy + s / 2))
     crop = rgb[y0:y1, x0:x1]
     if crop.size == 0:
-        return None
+        return None, None
     crop = cv2.resize(crop, (256, 256), interpolation=cv2.INTER_LINEAR)
     res = lm.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(crop)))
     if not res.face_blendshapes:
-        return None
+        return None, None
     d = {c.category_name: c.score for c in res.face_blendshapes[0]}
-    l, r = d.get("eyeBlinkLeft"), d.get("eyeBlinkRight")
-    if l is None or r is None:
-        return None
-    return float((l + r) / 2)
+    blink = (d.get("eyeBlinkLeft", 0) + d.get("eyeBlinkRight", 0)) / 2
+    down = (d.get("eyeLookDownLeft", 0) + d.get("eyeLookDownRight", 0)) / 2
+    return float(blink), float(down)
 
 
 def sharpness(gray):
-    """화면을 4x4로 나눠 가장 선명한 두 칸의 평균 (배경 아웃포커스에 덜 민감)"""
+    """화면을 4x4로 나눠 가장 선명한 두 칸의 평균"""
     h, w = gray.shape
     s = 1000.0 / max(h, w)
     g = cv2.resize(gray, (int(w * s), int(h * s)), interpolation=cv2.INTER_AREA) if s < 1 else gray
@@ -181,6 +188,55 @@ def sharpness(gray):
     return float(np.mean(vals[:2])) if vals else 0.0
 
 
+def face_sharpness(gray, box):
+    """얼굴 부분만 같은 크기(96px)로 맞춰 선명도 측정 → 얼굴끼리 초점 비교 가능"""
+    H, W = gray.shape
+    x, y, w, h = box
+    x0, y0 = int(max(0, x + w * 0.15)), int(max(0, y + h * 0.15))
+    x1, y1 = int(min(W, x + w * 0.85)), int(min(H, y + h * 0.85))
+    c = gray[y0:y1, x0:x1]
+    if c.size < 16:
+        return 0.0
+    c = cv2.resize(c, (96, 96), interpolation=cv2.INTER_AREA if c.shape[0] > 96 else cv2.INTER_LINEAR)
+    return float(cv2.Laplacian(c, cv2.CV_32F).var())
+
+
+def cloth_hist(hsv, box):
+    """얼굴 바로 아래 몸통 부분의 색 분포 (옷 비교용)"""
+    H, W = hsv.shape[:2]
+    x, y, w, h = box
+    cx = x + w / 2
+    x0, x1 = int(max(0, cx - w * 1.1)), int(min(W, cx + w * 1.1))
+    y0, y1 = int(min(H, y + h * 1.25)), int(min(H, y + h * 2.8))
+    if x1 - x0 < 8 or y1 - y0 < 8:
+        return None
+    reg = hsv[y0:y1, x0:x1]
+    hist = cv2.calcHist([reg], [0, 1, 2], None, [8, 4, 4], [0, 180, 0, 256, 0, 256]).flatten()
+    n = np.linalg.norm(hist)
+    return (hist / n).astype(np.float32) if n > 0 else None
+
+
+def tilt_angle(gray):
+    """긴 직선들이 수평/수직에서 얼마나 기울었는지 (도). 직선이 없으면 None"""
+    h, w = gray.shape
+    s = 800.0 / max(h, w)
+    g = cv2.resize(gray, (int(w * s), int(h * s)), interpolation=cv2.INTER_AREA)
+    edges = cv2.Canny(g, 60, 160)
+    lines = cv2.HoughLinesP(edges, 1, np.pi / 360, threshold=80, minLineLength=int(min(g.shape) * 0.25), maxLineGap=6)
+    if lines is None:
+        return None
+    devs, wts = [], []
+    for x1, y1, x2, y2 in np.asarray(lines).reshape(-1, 4):
+        a = np.degrees(np.arctan2(y2 - y1, x2 - x1)) % 180
+        d = min(a, abs(a - 90), abs(a - 180))
+        if d <= 12:  # 수평·수직에 가까운 선만
+            devs.append(d)
+            wts.append(np.hypot(x2 - x1, y2 - y1))
+    if not devs:
+        return None
+    return float(np.average(devs, weights=wts))
+
+
 def signature(gray):
     g = cv2.resize(gray, (24, 24), interpolation=cv2.INTER_AREA).astype(np.float32)
     g = (g - g.mean()) / (g.std() + 1e-6)
@@ -193,6 +249,7 @@ def analyze_photo(path):
     rgb = np.asarray(im)
     bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
     gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
     H, W = gray.shape
     det = m["det"]
     det.setInputSize((W, H))
@@ -203,33 +260,34 @@ def analyze_photo(path):
             x, y, w, h = [float(v) for v in row[:4]]
             size = min(w, h)
             f = {"box": [x / W, y / H, w / W, h / H], "px": round(size, 1), "score": round(float(row[14]), 3),
-                 "emb": None, "blink": None}
-            if size >= MIN_FACE_PX:
+                 "fsharp": round(face_sharpness(gray, (x, y, w, h)), 1), "emb": None, "blink": None, "down": None,
+                 "cloth": None}
+            if size >= MIN_FACE_PX * 0.8:
                 try:
                     al = m["rec"].alignCrop(bgr, row)
                     e = m["rec"].feature(al).flatten().astype(np.float32)
-                    e /= (np.linalg.norm(e) + 1e-9)
-                    f["emb"] = e
+                    f["emb"] = e / (np.linalg.norm(e) + 1e-9)
                 except Exception:
                     pass
+                f["cloth"] = cloth_hist(hsv, (x, y, w, h))
             if size >= EYE_MIN_FACE_PX and m["lm"] is not None:
                 try:
-                    f["blink"] = _blink(m["lm"], rgb, (x, y, w, h))
+                    f["blink"], f["down"] = _eyes(m["lm"], rgb, (x, y, w, h))
                 except Exception:
                     pass
             faces.append(f)
-    return {"w": W, "h": H, "time": t, "sharp": round(sharpness(gray), 1), "sig": signature(gray), "faces": faces}
+    return {"v": CACHE_VERSION, "w": W, "h": H, "time": t, "sharp": round(sharpness(gray), 1),
+            "tilt": tilt_angle(gray), "sig": signature(gray), "faces": faces}
 
 
 # ---------------------------------------------------------------- 얼굴 묶기
-def cluster_faces(E, quality, thr):
-    """사진 수천 장에도 메모리를 적게 쓰는 묶기.
-    큰 얼굴부터 보면서 닮은 묶음에 넣거나 새 묶음을 만들고, 두 번 다시 배정해서 다듬은 뒤,
-    아주 닮은 묶음끼리는 합친다."""
+def cluster_faces(E, priority, thr):
+    """메모리를 적게 쓰는 묶기. priority가 큰 얼굴(혼자 또렷하게 나온 큰 얼굴)부터 묶음을 만들고,
+    두 번 다시 배정해서 다듬은 뒤, 아주 닮은 묶음끼리 합친다."""
     n = len(E)
     if n == 0:
         return np.zeros(0, int)
-    order = np.argsort(-quality)
+    order = np.argsort(-priority)
     sums = np.zeros((0, E.shape[1]), np.float32)
     C = sums.copy()
     lab = np.full(n, -1)
@@ -246,32 +304,29 @@ def cluster_faces(E, quality, thr):
         lab[i] = len(C)
         sums = np.vstack([sums, e[None]])
         C = np.vstack([C, e[None]])
-    for _ in range(2):  # 다듬기
+    for _ in range(2):
         S = E @ C.T
         best = S.argmax(1)
         ok = S[np.arange(n), best] >= thr - 0.05
         lab = np.where(ok, best, lab)
         for j in range(len(C)):
-            m = lab == j
-            if m.any():
-                v = E[m].sum(0)
+            msk = lab == j
+            if msk.any():
+                v = E[msk].sum(0)
                 C[j] = v / (np.linalg.norm(v) + 1e-9)
-    # 아주 닮은 묶음끼리 합치기 (보수적으로)
     alive = sorted(set(lab.tolist()))
-    merged = True
-    while merged and len(alive) > 1:
-        merged = False
+    while len(alive) > 1:
         Ca = C[alive]
         S = Ca @ Ca.T
         np.fill_diagonal(S, -1)
         a, b = np.unravel_index(np.argmax(S), S.shape)
-        if S[a, b] >= thr + 0.12:
-            ja, jb = alive[a], alive[b]
-            lab[lab == jb] = ja
-            v = E[lab == ja].sum(0)
-            C[ja] = v / (np.linalg.norm(v) + 1e-9)
-            alive.remove(jb)
-            merged = True
+        if S[a, b] < thr + 0.12:
+            break
+        ja, jb = alive[a], alive[b]
+        lab[lab == jb] = ja
+        v = E[lab == ja].sum(0)
+        C[ja] = v / (np.linalg.norm(v) + 1e-9)
+        alive.remove(jb)
     return lab
 
 
@@ -287,7 +342,8 @@ def _dec(s):
 def rec_to_json(r):
     d = dict(r)
     d["sig"] = _enc(r["sig"])
-    d["faces"] = [dict(f, emb=_enc(f["emb"]) if f["emb"] is not None else None) for f in r["faces"]]
+    d["faces"] = [dict(f, emb=_enc(f["emb"]) if f["emb"] is not None else None,
+                       cloth=_enc(f["cloth"]) if f.get("cloth") is not None else None) for f in r["faces"]]
     return d
 
 
@@ -299,6 +355,7 @@ def rec_from_json(d):
             f["emb"] = e / (np.linalg.norm(e) + 1e-9)
         else:
             f["emb"] = None
+        f["cloth"] = _dec(f["cloth"]) if f.get("cloth") else None
     return d
 
 
@@ -362,7 +419,7 @@ class Roster:
 def scan_folder(folder):
     out = []
     for root, dirs, files in os.walk(folder):
-        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not d.endswith("_정리"))
         for fn in sorted(files):
             if fn.startswith("."):
                 continue
@@ -374,6 +431,11 @@ def scan_folder(folder):
                     continue
                 out.append({"rel": os.path.relpath(p, folder), "path": p, "size": st.st_size, "mtime": st.st_mtime})
     return out
+
+
+def _day(p):
+    t = p.get("time")
+    return time.strftime("%Y-%m-%d", time.localtime(t)) if t else "?"
 
 
 class Session:
@@ -389,8 +451,9 @@ class Session:
         self.state_path = os.path.join(self.dir, "state.json")
         self.lock = threading.RLock()
         self.photos = []
+        self.groups = []
         self.progress = {"phase": "idle", "done": 0, "total": 0, "msg": ""}
-        self.clusters = {}   # key -> {name, ignored}
+        self.clusters = {}   # key -> {name, ignored, known}
         self.ready = False
         self.cancel = False
 
@@ -402,6 +465,8 @@ class Session:
                 for line in f:
                     try:
                         d = json.loads(line)
+                        if d.get("v") != CACHE_VERSION:
+                            continue  # 예전 버전 분석 결과는 다시 분석
                         cache[(d["rel"], d["size"], round(d["mtime"], 1))] = d
                     except Exception:
                         continue  # 중간에 꺼져서 잘린 줄은 무시
@@ -435,8 +500,8 @@ class Session:
             except Exception as e:
                 import traceback
                 log_error("%s\n%s" % (f["path"], traceback.format_exc()))
-                r = {"ok": False, "err": "%s: %s" % (type(e).__name__, e), "w": 0, "h": 0, "time": None, "sharp": 0,
-                     "sig": np.zeros(576, np.float32), "faces": []}
+                r = {"ok": False, "err": "%s: %s" % (type(e).__name__, e), "w": 0, "h": 0, "time": None,
+                     "sharp": 0, "tilt": None, "sig": np.zeros(576, np.float32), "faces": []}
             r.update({"rel": f["rel"], "size": f["size"], "mtime": round(f["mtime"], 1)})
             with wlock:
                 if r["ok"]:
@@ -453,7 +518,7 @@ class Session:
         if self.cancel:
             self.progress = {"phase": "cancelled", "done": 0, "total": total, "msg": "중단됨 (다시 시작하면 이어서 합니다)"}
             return
-        self.progress.update(phase="group", msg="비슷한 컷 묶는 중")
+        self.progress.update(phase="group", msg="주인공 찾고 아이별로 나누는 중")
         photos = []
         for i, f in enumerate(files):
             r = recs.get(i)
@@ -462,8 +527,6 @@ class Session:
             r["id"] = len(photos)
             r["path"] = f["path"]
             r["rel"] = f["rel"]
-            if r.get("time") is None:
-                r["time_src"] = "none"
             photos.append(r)
         self.photos = photos
         self._build()
@@ -472,18 +535,44 @@ class Session:
         self.progress = {"phase": "done", "done": total, "total": total, "msg": "완료"}
 
     # ------------------------------------------------ 판정
+    def _subjects(self, p):
+        """주인공 얼굴 표시: 제일 큰 얼굴 기준, 크기·초점이 비슷하면 같이 찍은 주인공"""
+        fs = p["faces"]
+        for f in fs:
+            f["subject"] = False
+        cands = [f for f in fs if f["px"] >= MIN_FACE_PX]
+        if not cands:
+            return
+        main = max(cands, key=lambda f: f["px"])
+        for f in cands:
+            if f is main:
+                f["subject"] = True
+            elif f["px"] >= main["px"] * COSUBJECT_SIZE and f["fsharp"] >= main["fsharp"] * COSUBJECT_FOCUS:
+                f["subject"] = True
+
     def _build(self):
         ph = self.photos
         for p in ph:
-            p["blurry"] = p.get("ok", False) and p["sharp"] < BLUR_THRESHOLD
+            self._subjects(p)
+            subs = [f for f in p["faces"] if f["subject"]]
+            p["subs"] = len(subs)
             closed = 0
             for f in p["faces"]:
-                f["closed"] = f.get("blink") is not None and f["blink"] >= BLINK_CLOSED
-                closed += f["closed"]
+                f["closed"] = (f.get("blink") is not None and f["blink"] >= BLINK_CLOSED
+                               and (f.get("down") or 0) < LOOKDOWN)
+                if f["subject"]:
+                    closed += f["closed"]
             p["closed"] = closed
-            p["noface"] = len(p["faces"]) == 0
+            if subs:  # 핀 판정은 주인공 얼굴 기준
+                p["focus"] = min(f["fsharp"] for f in subs)
+                p["blurry"] = p.get("ok", False) and (p["focus"] < FACE_BLUR or p["sharp"] < PHOTO_BLUR * 0.5)
+            else:
+                p["focus"] = p["sharp"] / 3.0
+                p["blurry"] = p.get("ok", False) and p["sharp"] < PHOTO_BLUR
+            p["tilted"] = p.get("tilt") is not None and p["tilt"] > TILT_OK
+            p["noface"] = not subs
 
-        # 연사 묶기: 촬영 순서대로 보고 바로 앞 컷과 시간·화면이 비슷하면 같은 묶음
+        # 연사 묶기
         order = sorted(ph, key=lambda p: (p["time"] if p.get("time") is not None else float("inf"), p["rel"]))
         groups, cur = [], []
         for p in order:
@@ -502,17 +591,16 @@ class Session:
         if cur:
             groups.append(cur)
 
+        # 베스트: 핀 → 눈 뜸 → 수평 → 더 선명
+        def rank(p):
+            return (not p.get("ok", False), p["blurry"], p["closed"], p["tilted"], -p["focus"])
         for gi, g in enumerate(groups):
-            def rank(p):  # 작을수록 좋음
-                return (not p.get("ok", False), p["closed"], p["blurry"], -len(p["faces"]) if p["closed"] == 0 else 0,
-                        -p["sharp"])
             best = min(g, key=rank)
             for p in g:
                 p["group"] = gi
                 p["group_size"] = len(g)
                 if p is best:
-                    bad = (not p.get("ok", False)) or p["closed"] > 0 or p["blurry"]
-                    p["status"] = "check" if bad else "best"
+                    p["status"] = "check" if (not p.get("ok", False)) or p["blurry"] else "best"
                 else:
                     p["status"] = "dup"
                 p["auto_status"] = p["status"]
@@ -522,16 +610,18 @@ class Session:
     def _assign_faces(self):
         roster = Roster(self.klass)
         names, R = roster.matrix()
-        faces = [(p, fi, f) for p in self.photos for fi, f in enumerate(p["faces"]) if f["emb"] is not None]
         for p in self.photos:
             for f in p["faces"]:
-                f["label"] = None
-                f["sure"] = True
-        self.clusters = {}
+                f["label"], f["sure"], f["how"], f["sim"] = None, True, None, None
+        subj = [(p, fi, f) for p in self.photos for fi, f in enumerate(p["faces"])
+                if f["subject"] and f["emb"] is not None]
+        self.clusters = {k: v for k, v in self.clusters.items() if v.get("known")}
         unmatched = []
         # 1) 명단과 비교
         if len(R):
-            for p, fi, f in faces:
+            for n in roster.people:
+                self.clusters["p:" + n] = {"name": n, "ignored": False, "known": True}
+            for p, fi, f in subj:
                 sims = R @ f["emb"]
                 best = {}
                 for n, s in zip(names, sims):
@@ -540,51 +630,32 @@ class Session:
                 n1, s1 = ranked[0]
                 s2 = ranked[1][1] if len(ranked) > 1 else -1
                 if s1 >= MATCH_SIM:
-                    f["label"] = "p:" + n1
-                    f["sim"] = round(s1, 3)
+                    f["label"], f["sim"] = "p:" + n1, round(s1, 3)
                     f["sure"] = s1 >= SURE_SIM and (s1 - s2) >= 0.06
+                    f["how"] = "face"
                 else:
                     unmatched.append((p, fi, f))
-            # 한 사진에 같은 아이가 둘이면 덜 닮은 쪽은 다시 분류
-            for p in self.photos:
-                seen = {}
-                for fi, f in enumerate(p["faces"]):
-                    if f["label"]:
-                        if f["label"] in seen:
-                            o = p["faces"][seen[f["label"]]]
-                            loser = f if f.get("sim", 0) < o.get("sim", 0) else o
-                            if loser is o:
-                                seen[f["label"]] = fi
-                            loser["label"] = None
-                            unmatched.append((p, p["faces"].index(loser), loser))
-                        else:
-                            seen[f["label"]] = fi
-            for n in roster.people:
-                self.clusters["p:" + n] = {"name": n, "ignored": False, "known": True}
         else:
-            unmatched = faces
+            unmatched = list(subj)
 
-        # 2) 처음 보는 얼굴끼리 묶기 (흔들린 사진 얼굴은 특징이 뭉개져서 나중에 가장 가까운 묶음에 붙임)
-        weak = [(p, fi, f) for p, fi, f in unmatched if p.get("blurry")]
-        unmatched = [(p, fi, f) for p, fi, f in unmatched if not p.get("blurry")]
-        if not unmatched:
-            unmatched, weak = weak, []
+        # 2) 처음 보는 얼굴: 혼자 또렷하게 나온 베스트컷 얼굴부터 묶음 시작
         if unmatched:
             E = np.stack([f["emb"] for _, _, f in unmatched])
-            lab = cluster_faces(E, np.array([f["px"] for _, _, f in unmatched]), CLUSTER_SIM)
-            # 큰 묶음부터 번호
+            pri = np.array([f["px"] * (2.0 if p["subs"] == 1 else 1.0) * (1.5 if p["status"] == "best" else 1.0)
+                            * (0.3 if p["blurry"] else 1.0) for p, _, f in unmatched])
+            lab = cluster_faces(E, pri, CLUSTER_SIM)
             counts = {}
             for l in lab:
                 counts[l] = counts.get(l, 0) + 1
-            order = sorted(counts, key=lambda l: -counts[l])
-            remap = {l: i + 1 for i, l in enumerate(order)}
+            nxt = 1 + max([int(k[2:]) for k in self.clusters if k.startswith("c:")] or [0])
+            remap = {}
+            for l in sorted(counts, key=lambda l: -counts[l]):
+                remap[l] = "c:%d" % nxt
+                nxt += 1
             for (p, fi, f), l in zip(unmatched, lab):
-                key = "c:%d" % remap[l]
-                f["label"] = key
-                if key not in self.clusters:
-                    self.clusters[key] = {"name": None, "ignored": False, "known": False}
-            # 묶음 중심과 거리로 확실/애매 판정
-            for key in {f["label"] for _, _, f in unmatched}:
+                f["label"], f["how"] = remap[l], "face"
+                self.clusters.setdefault(remap[l], {"name": None, "ignored": False, "known": False})
+            for key in set(remap.values()):
                 members = [f for _, _, f in unmatched if f["label"] == key]
                 c = np.mean([f["emb"] for f in members], axis=0)
                 c /= np.linalg.norm(c) + 1e-9
@@ -592,36 +663,100 @@ class Session:
                     s = float(f["emb"] @ c)
                     f["sim"] = round(s, 3)
                     f["sure"] = len(members) == 1 or s >= 0.55
-        # 3) 흔들린 사진 속 얼굴: 명단 인물 + 새 묶음 중 가장 닮은 쪽으로, '애매'로 표시
-        if weak:
-            cents = {}
-            for p in self.photos:
-                if p.get("blurry"):
-                    continue
-                for f in p["faces"]:
-                    if f["label"] and f["emb"] is not None:
-                        cents.setdefault(f["label"], []).append(f["emb"])
-            keys = list(cents)
-            C = np.stack([np.mean(cents[k], axis=0) / (np.linalg.norm(np.mean(cents[k], axis=0)) + 1e-9)
-                          for k in keys]) if keys else None
-            for p, fi, f in weak:
-                if C is not None:
-                    s = C @ f["emb"]
-                    j = int(np.argmax(s))
-                    if s[j] >= 0.28:
-                        f["label"], f["sim"], f["sure"] = keys[j], round(float(s[j]), 3), False
-                        continue
-                n = 1 + max([int(k[2:]) for k in self.clusters if k.startswith("c:")] or [0])
-                key = "c:%d" % n
-                self.clusters[key] = {"name": None, "ignored": False, "known": False}
-                f["label"], f["sure"] = key, False
+
+        # 3) 한 사진에 같은 아이가 둘이면 덜 닮은 쪽은 애매
+        for p in self.photos:
+            seen = {}
+            for f in p["faces"]:
+                if f["label"]:
+                    if f["label"] in seen:
+                        o = seen[f["label"]]
+                        loser = f if (f["sim"] or 0) < (o["sim"] or 0) else o
+                        loser["sure"] = False
+                        if loser is o:
+                            seen[f["label"]] = f
+                    else:
+                        seen[f["label"]] = f
+
+        # 4) 옷 더블 체크 (같은 날 안에서만)
+        for p in self.photos:
+            for f in p["faces"]:
+                f["cloth_note"] = None
+        self._cloth_check()
+        self._cloth_split()
         for p in self.photos:
             for f in p["faces"]:
                 f["auto_label"] = f["label"]
 
+    def _cloth_split(self):
+        """같은 날 같은 아이로 묶였는데 옷이 확연히 다른 사진은 '옷이 달라요'로 표시 (닮은 다른 아이일 수 있음)"""
+        groups = {}
+        for p in self.photos:
+            for f in p["faces"]:
+                if f["label"] and f["subject"] and f.get("cloth") is not None and f.get("how") == "face":
+                    groups.setdefault((_day(p), f["label"]), []).append(f)
+        for fs in groups.values():
+            if len(fs) < 2:
+                continue
+            cents, members = [], []
+            for f in sorted(fs, key=lambda f: -f["px"]):
+                for ci, c in enumerate(cents):
+                    if float(c @ f["cloth"]) >= 0.75:
+                        members[ci].append(f)
+                        break
+                else:
+                    cents.append(f["cloth"])
+                    members.append([f])
+            if len(members) < 2:
+                continue
+            members.sort(key=len, reverse=True)
+            tie = len(members[0]) == len(members[1])
+            for grp in (members if tie else members[1:]):  # 어느 쪽이 맞는지 모르면 모두 확인 요청
+                for f in grp:
+                    f["sure"] = False
+                    f["cloth_note"] = "옷이 달라요"
+
+    def _cloth_check(self):
+        # 날짜별·아이별 옷 색 평균 (확실한 얼굴만)
+        prof = {}
+        for p in self.photos:
+            d = _day(p)
+            for f in p["faces"]:
+                if f["label"] and f["sure"] and f.get("cloth") is not None and f["subject"]:
+                    prof.setdefault((d, f["label"]), []).append(f["cloth"])
+        P = {k: (lambda m: m / (np.linalg.norm(m) + 1e-9))(np.mean(v, axis=0)) for k, v in prof.items() if len(v) >= 2}
+        by_day = {}
+        for (d, lab), v in P.items():
+            by_day.setdefault(d, {})[lab] = v
+        for p in self.photos:
+            day = by_day.get(_day(p))
+            if not day:
+                continue
+            labs = list(day)
+            M = np.stack([day[l] for l in labs])
+            for f in p["faces"]:
+                if not f["subject"] or f.get("cloth") is None:
+                    continue
+                s = M @ f["cloth"]
+                order = np.argsort(-s)
+                top, ts = labs[order[0]], float(s[order[0]])
+                second = float(s[order[1]]) if len(labs) > 1 else 0.0
+                distinct = ts >= CLOTH_SURE and ts - second >= CLOTH_MARGIN
+                if f["label"] is None or (f["how"] == "face" and not f["sure"]):
+                    # 얼굴로 애매하면 옷으로 판단
+                    if distinct:
+                        f["label"], f["how"], f["sure"] = top, "cloth", True
+                        f["cloth_note"] = "옷으로 판단"
+                elif f["label"] in day and distinct and top != f["label"]:
+                    own = float(M[labs.index(f["label"])] @ f["cloth"])
+                    if ts - own >= CLOTH_MARGIN:
+                        f["sure"] = False
+                        f["cloth_note"] = "옷이 달라요"
+
     # ------------------------------------------------ 확인 상태 저장/복원
     def _state(self):
         return {
+            "v": CACHE_VERSION,
             "klass": self.klass,
             "clusters": self.clusters,
             "photos": {p["rel"]: {"status": p["status"],
@@ -643,7 +778,7 @@ class Session:
                 st = json.load(f)
         except Exception:
             return
-        if st.get("klass") != self.klass:
+        if st.get("klass") != self.klass or st.get("v") != CACHE_VERSION:
             return
         used = set()
         for p in self.photos:
@@ -660,55 +795,56 @@ class Session:
         for k in used:
             self.clusters.setdefault(k, {"name": None, "ignored": False, "known": False})
 
-    def reset_state(self):
-        if os.path.exists(self.state_path):
-            os.remove(self.state_path)
-        self._build()
-
     # ------------------------------------------------ 화면용 데이터
     def view(self):
         with self.lock:
-            counts = {}
+            kept = lambda p: p["status"] in ("best", "check")
+            counts, unsure_n, cover = {}, {}, {}
             for p in self.photos:
-                if p["status"] == "dup":
+                if not kept(p):
                     continue
-                for f in p["faces"]:
-                    if f["label"]:
-                        counts[f["label"]] = counts.get(f["label"], 0) + 1
+                for fi, f in enumerate(p["faces"]):
+                    k = f["label"]
+                    if not k:
+                        continue
+                    counts[k] = counts.get(k, 0) + 1
+                    if not f["sure"]:
+                        unsure_n[k] = unsure_n.get(k, 0) + 1
+                    if k not in cover or (p["subs"] == 1 and f["px"] > cover[k][2]):
+                        cover[k] = (p["id"], fi, f["px"] if p["subs"] == 1 else 0)
             clusters = []
             for k, c in self.clusters.items():
                 n = counts.get(k, 0)
                 if n == 0 and not c.get("known"):
                     continue
-                cover = None
-                best = -1
-                for p in self.photos:
-                    for fi, f in enumerate(p["faces"]):
-                        if f["label"] == k and f["px"] > best:
-                            best, cover = f["px"], [p["id"], fi]
-                unsure = sum(1 for p in self.photos if p["status"] != "dup"
-                             for f in p["faces"] if f["label"] == k and not f["sure"])
                 clusters.append({"key": k, "name": c["name"], "ignored": c["ignored"], "known": c.get("known", False),
-                                 "count": n, "unsure": unsure, "cover": cover})
+                                 "count": n, "unsure": unsure_n.get(k, 0),
+                                 "cover": list(cover[k][:2]) if k in cover else None})
             clusters.sort(key=lambda c: (c["ignored"], c["name"] is None, -(c["count"])))
             photos = [{"id": p["id"], "rel": p["rel"], "status": p["status"], "auto": p.get("auto_status"),
                        "group": p.get("group"), "gsize": p.get("group_size", 1), "blurry": p.get("blurry"),
-                       "closed": p.get("closed", 0), "sharp": p.get("sharp"), "ok": p.get("ok", False),
-                       "err": p.get("err"),
-                       "w": p["w"], "h": p["h"],
+                       "closed": p.get("closed", 0), "tilted": p.get("tilted"), "ok": p.get("ok", False),
+                       "err": p.get("err"), "noface": p.get("noface"),
                        "faces": [{"box": [round(v, 4) for v in f["box"]], "label": f["label"], "sure": f["sure"],
-                                  "closed": f.get("closed", False), "px": f["px"],
-                                  "blink": None if f.get("blink") is None else round(f["blink"], 2)}
+                                  "subject": f.get("subject", False), "closed": f.get("closed", False),
+                                  "note": f.get("cloth_note")}
                                  for f in p["faces"]]} for p in self.photos]
-            return {"folder": self.folder, "klass": self.klass, "clusters": clusters, "photos": photos}
+            return {"folder": self.folder, "klass": self.klass, "clusters": clusters, "photos": photos,
+                    "groups": self.groups}
 
     # ------------------------------------------------ 사용자 조작
     def op(self, o):
         with self.lock:
             t = o["type"]
-            if t == "set_status":
+            if t == "set_status":       # best / check / out
                 for pid in o["ids"]:
                     self.photos[pid]["status"] = o["status"]
+            elif t == "set_best":       # 비슷한 컷 중 이 사진을 베스트로
+                p = self.photos[o["id"]]
+                for i in self.groups[p["group"]]:
+                    if self.photos[i]["status"] in ("best", "check", "dup"):
+                        self.photos[i]["status"] = "dup"
+                p["status"] = "best"
             elif t == "move_faces":   # [[pid, fi], ...] -> target key (None이면 '아이 아님')
                 target = o.get("target")
                 if target == "new":
@@ -717,11 +853,11 @@ class Session:
                     self.clusters[target] = {"name": None, "ignored": False, "known": False}
                 for pid, fi in o["faces"]:
                     f = self.photos[pid]["faces"][fi]
-                    f["label"] = target
-                    f["sure"] = True
+                    f["label"], f["sure"], f["cloth_note"] = target, True, None
             elif t == "confirm":
                 for pid, fi in o["faces"]:
-                    self.photos[pid]["faces"][fi]["sure"] = True
+                    f = self.photos[pid]["faces"][fi]
+                    f["sure"], f["cloth_note"] = True, None
             elif t == "rename":
                 key, name = o["key"], (o["name"] or "").strip()
                 if not name:
@@ -752,12 +888,7 @@ class Session:
     def export(self, out_dir, progress):
         with self.lock:
             kept = [p for p in self.photos if p["status"] in ("best", "check")]
-            names = {}
-            for k, c in self.clusters.items():
-                if c["ignored"]:
-                    continue
-                if c["name"]:
-                    names[k] = _safe(c["name"])
+            names = {k: _safe(c["name"]) for k, c in self.clusters.items() if not c["ignored"] and c["name"]}
             anon = {}
             for p in kept:
                 for f in p["faces"]:
@@ -766,7 +897,7 @@ class Session:
                         anon.setdefault(k, "이름 미지정 %d" % (len(anon) + 1))
             folder_of = dict(names, **anon)
 
-        dirs = {"best": "1. 베스트컷", "check": "2. 확인 필요", "kids": "3. 아이별", "noface": "4. 얼굴 없음"}
+        dirs = {"best": "1. 베스트컷", "check": "2. 확인 필요", "kids": "3. 아이별", "noface": "4. 아이 없음"}
         os.makedirs(out_dir, exist_ok=True)
         used = {}
 
@@ -779,26 +910,21 @@ class Session:
             b, e = os.path.splitext(fn)
             return "%s_%d%s" % (b, used[key], e)
 
-        links = 0
-        copies = 0
-        total = len(kept)
-        progress.update(phase="export", done=0, total=total, msg="내보내는 중")
+        links = copies = 0
+        progress.update(phase="export", done=0, total=len(kept), msg="내보내는 중")
         for i, p in enumerate(kept):
-            base = dirs["best"] if p["status"] == "best" else dirs["check"]
-            d = os.path.join(out_dir, base)
+            d = os.path.join(out_dir, dirs["best"] if p["status"] == "best" else dirs["check"])
             os.makedirs(d, exist_ok=True)
-            fn = uniq(d, os.path.basename(p["rel"]))
-            main = os.path.join(d, fn)
+            main = os.path.join(d, uniq(d, os.path.basename(p["rel"])))
             if not os.path.exists(main):
                 shutil.copy2(p["path"], main)
                 copies += 1
             targets = []
-            if p["noface"]:
+            labs = [f["label"] for f in p["faces"] if f["label"] in folder_of]
+            if not labs and p["noface"]:
                 targets.append(os.path.join(out_dir, dirs["noface"]))
-            for f in p["faces"]:
-                k = f["label"]
-                if k in folder_of:
-                    targets.append(os.path.join(out_dir, dirs["kids"], folder_of[k]))
+            for k in labs:
+                targets.append(os.path.join(out_dir, dirs["kids"], folder_of[k]))
             for td in dict.fromkeys(targets):
                 os.makedirs(td, exist_ok=True)
                 dst = os.path.join(td, uniq(td, os.path.basename(p["rel"])))
@@ -812,12 +938,13 @@ class Session:
                     copies += 1
             progress["done"] = i + 1
 
-        # 명단 업데이트: 이름 붙은 아이 얼굴을 기억
+        # 명단 업데이트: 이름 붙은 아이의 주인공 얼굴을 기억
         with self.lock:
             roster = Roster(self.klass)
-            for k, folder in names.items():
+            for k in names:
                 name = self.clusters[k]["name"]
-                fs = [(p, f) for p in kept for f in p["faces"] if f["label"] == k and f["emb"] is not None]
+                fs = [(p, f) for p in kept for f in p["faces"]
+                      if f["label"] == k and f["emb"] is not None and f["subject"] and f.get("how") != "cloth"]
                 if not fs:
                     continue
                 fs.sort(key=lambda pf: -pf[1]["px"])
@@ -826,8 +953,7 @@ class Session:
                 p0, f0 = fs[0]
                 roster.add(name, embs, avatar=face_jpeg_b64(p0, f0, 96))
             roster.save()
-            # 이름 붙은 묶음은 이제 명단 인물로 전환
-            for k in list(names):
+            for k in list(names):   # 이름 붙은 묶음은 이제 명단 인물로 전환
                 if k.startswith("c:"):
                     newk = "p:" + self.clusters[k]["name"]
                     if newk in self.clusters:

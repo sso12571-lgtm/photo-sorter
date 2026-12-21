@@ -172,6 +172,8 @@ class H(BaseHTTPRequestHandler):
                     d = ImageDraw.Draw(im)
                     W, Hh = im.size
                     for f in p["faces"]:
+                        if not f.get("subject"):
+                            continue
                         x, y, w, h = f["box"]
                         col = (230, 70, 60) if f.get("closed") else (255, 210, 60)
                         d.rectangle([x * W, y * Hh, (x + w) * W, (y + h) * Hh], outline=col, width=4)

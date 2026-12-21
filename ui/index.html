@@ -91,12 +91,22 @@ main{overflow:auto;position:relative}
 .zoom{display:flex;align-items:center;gap:6px;color:var(--sub);font-size:12px}
 
 /* 크게 보기 */
-#lightbox{position:fixed;inset:0;background:rgba(20,18,15,.92);z-index:50;display:flex;flex-direction:column}
+#lightbox{position:fixed;inset:0;background:rgba(20,18,15,.97);z-index:50;display:flex;flex-direction:column}
 #lightbox .lbimg{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:16px}
 #lightbox img{max-width:100%;max-height:100%;object-fit:contain}
 #lightbox .lbbar{display:flex;gap:8px;align-items:center;justify-content:center;padding:12px;color:#ddd}
 #lightbox .lbbar button{background:#33312c;border-color:#33312c;color:#fff}
-#lightbox .lbinfo{position:absolute;top:14px;left:18px;color:#ddd;font-size:13px}
+#lightbox .lbinfo{position:absolute;top:18px;left:20px;right:90px;color:#ddd;font-size:13px}
+#lightbox .lbx{position:absolute;top:12px;right:16px;width:48px;height:48px;border-radius:50%;background:#fff;color:#222;border:none;font-size:22px;font-weight:700;z-index:2;box-shadow:0 4px 14px rgba(0,0,0,.4)}
+#lightbox .lbx:hover{background:#eee}
+#lightbox .lbimg{padding-top:56px}
+.lbstrip{display:flex;gap:8px;justify-content:center;align-items:center;padding:4px 12px 0;flex-wrap:wrap}
+.lbstrip img{height:64px;border-radius:6px;opacity:.55;cursor:pointer;border:3px solid transparent;max-width:none}
+.lbstrip img.cur{opacity:1;border-color:#fff}
+.lbstrip img.isbest{box-shadow:0 0 0 2px #e03a2f}
+.lbstrip .striphint{color:#aaa;font-size:12px;margin-left:8px}
+#lightbox .lbbar button.bestbtn{background:transparent;border:2px solid #e03a2f;color:#ff8a80;font-weight:700;padding:8px 18px}
+#lightbox .lbbar button.bestbtn.on{background:#e03a2f;color:#fff}
 
 /* 모달 */
 .modal{position:fixed;inset:0;background:rgba(30,25,20,.35);z-index:40;display:flex;align-items:center;justify-content:center}
@@ -116,7 +126,7 @@ main{overflow:auto;position:relative}
 <section id="start" class="screen">
   <div class="card">
     <h1>사진 분별기</h1>
-    <p class="lead">사진 폴더를 고르면 흔들리거나 눈 감은 컷은 빼고, 비슷한 컷 중 한 장만 남기고, 아이별로 나눠드려요.<br>사진은 이 컴퓨터 밖으로 나가지 않아요.</p>
+    <p class="lead">사진 폴더를 고르면 사진마다 주인공 아이를 찾아 아이별로 나누고, 비슷한 컷 중 핀이 제일 잘 맞은 한 장을 베스트컷으로 골라드려요.<br>사진은 이 컴퓨터 밖으로 나가지 않아요.</p>
     <div class="field">
       <label>① 사진 폴더</label>
       <div class="row">
@@ -170,8 +180,15 @@ main{overflow:auto;position:relative}
 
 <div id="lightbox" class="hidden">
   <div class="lbinfo" id="lbInfo"></div>
+  <button class="lbx" id="lbClose" title="닫기 (Esc)">✕</button>
   <div class="lbimg"><img id="lbImg" alt=""></div>
-  <div class="lbbar" id="lbBar"></div>
+  <div class="lbstrip" id="lbStrip"></div>
+  <div class="lbbar">
+    <button id="lbPrev">↑ 이전 사진</button>
+    <button id="lbBest" class="bestbtn">★ 베스트컷</button>
+    <button id="lbOut">빼기</button>
+    <button id="lbNext">다음 사진 ↓</button>
+  </div>
 </div>
 
 <div id="modal" class="modal hidden"><div class="card" id="modalCard"></div></div>
@@ -188,7 +205,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;
 function toast(msg){const t=document.createElement('div');t.className='toast';t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),2600)}
 function show(id){for(const s of document.querySelectorAll('.screen'))s.classList.toggle('hidden',s.id!==id);$('#actionbar').classList.add('hidden')}
 
-let folder=null, V=null, cur={kind:'cat',key:'check'}, sel=new Set(), lastClick=null, tileList=[];
+let folder=null, V=null, cur={kind:'cat',key:'best'}, sel=new Set(), lastClick=null, tileList=[];
 
 /* ---------------- 시작 ---------------- */
 async function loadStart(){
@@ -218,7 +235,7 @@ async function poll(){
   const total=p.total||0, done=p.done||0;
   $('#pNum').textContent = p.phase==='scan' ? '사진 찾는 중…' : `${done.toLocaleString()} / ${total.toLocaleString()}장`;
   $('#pBar').style.width = total ? (100*done/total)+'%' : '3%';
-  $('#pMsg').textContent = p.phase==='group' ? '비슷한 컷을 묶고 얼굴별로 나누는 중이에요.' : (p.resumed ? `지난번에 ${p.resumed.toLocaleString()}장까지 했던 건 건너뛰고 이어서 해요.` : '한 장씩 흔들림, 눈 감음, 얼굴을 확인하고 있어요.');
+  $('#pMsg').textContent = p.phase==='group' ? '주인공을 찾아 아이별로 나누고 베스트컷을 고르는 중이에요.' : (p.resumed ? `지난번에 ${p.resumed.toLocaleString()}장까지 했던 건 건너뛰고 이어서 해요.` : '한 장씩 주인공 얼굴, 핀, 수평을 확인하고 있어요.');
   if (p.phase==='done' && st.ready){ await openReview(); return; }
   if (p.phase==='error'||p.phase==='cancelled'){ toast(p.msg); show('start'); loadStart(); return; }
   setTimeout(poll, 600);
@@ -229,9 +246,8 @@ async function openReview(){
   V = await api('/api/view');
   show('review');
   $('#hMeta').textContent = `${V.klass} · ${V.folder}`;
-  const cats = counts();
-  if (!cur || (cur.kind==='cluster' && !V.clusters.find(c=>c.key===cur.key))) cur={kind:'cat',key:'check'};
-  if (cur.kind==='cat' && cur.key==='check' && !cats.check) cur = {kind:'cat',key:'best'};
+  const first = V.clusters.find(x=>!x.ignored);
+  cur = first ? {kind:'cluster', key:first.key} : {kind:'cat', key:'best'};
   render();
 }
 async function refresh(keepSel){
@@ -242,30 +258,31 @@ async function refresh(keepSel){
   render();
   $('#main').scrollTop = sc;
 }
+const kept = p => p.status==='best' || p.status==='check';
 function counts(){
-  const c={best:0,check:0,dup:0,noface:0};
-  for(const p of V.photos){ c[p.status]++; if(p.status!=='dup'&&!p.faces.length)c.noface++; }
+  const c={best:0,check:0,noface:0,out:0};
+  for(const p of V.photos){ if(p.status in c)c[p.status]++; if(kept(p)&&!p.faces.some(f=>f.label))c.noface++; }
   return c;
 }
-function clusterName(c, i){ return c.name || `이름 없음 ${c.key.slice(2)}` }
+function clusterName(c){ return c.name || `이름 없음 ${c.key.slice(2)}` }
 function render(){ renderSide(); renderMain(); renderActions(); }
 
 function renderSide(){
   const c = counts();
   const cat = (key, ic, label, n, badge='') => `<div class="nav ${cur.kind==='cat'&&cur.key===key?'on':''}" data-cat="${key}"><div class="ic">${ic}</div><div class="nm">${label}</div>${badge}<span class="ct">${n}</span></div>`;
-  let h = `<h3>사진 정리</h3>`
-    + cat('check','⚠️','확인 필요', c.check, c.check?`<span class="badge">봐주세요</span>`:'')
-    + cat('best','⭐','베스트컷', c.best)
-    + cat('noface','🖼️','얼굴 없음', c.noface)
-    + cat('dup','🗂️','비슷해서 뺀 컷', c.dup);
   const vis = V.clusters.filter(x=>!x.ignored), hid = V.clusters.filter(x=>x.ignored);
   const named = vis.filter(x=>x.name).length;
-  h += `<h3>아이들 (${named}/${vis.length}명 이름 붙임)</h3>`;
   const row = x => `<div class="nav ${cur.kind==='cluster'&&cur.key===x.key?'on':''}" data-cl="${esc(x.key)}">
       ${x.cover?`<img class="av" loading="lazy" src="/face?id=${x.cover[0]}&f=${x.cover[1]}&s=96">`:`<div class="ic">👤</div>`}
       <div class="nm ${x.name?'':'unnamed'}">${esc(clusterName(x))}</div>
-      ${x.unsure?`<span class="badge" title="애매한 얼굴">${x.unsure}</span>`:''}<span class="ct">${x.count}</span></div>`;
-  h += vis.map(row).join('') || `<div class="hint" style="padding:0 8px">아직 찾은 얼굴이 없어요</div>`;
+      ${x.unsure?`<span class="badge" title="확인이 필요한 사진">${x.unsure}</span>`:''}<span class="ct">${x.count}</span></div>`;
+  let h = `<h3>아이들 (${named}/${vis.length}명 이름 붙임)</h3>`;
+  h += vis.map(row).join('') || `<div class="hint" style="padding:0 8px">아직 찾은 아이가 없어요</div>`;
+  h += `<h3>사진 정리</h3>`
+    + cat('best','⭐','베스트컷', c.best)
+    + cat('check','⚠️','확인 필요 (핀 나감)', c.check, c.check?`<span class="badge">봐주세요</span>`:'')
+    + cat('noface','🖼️','아이 없음', c.noface)
+    + (c.out ? cat('out','🗑️','직접 뺀 사진', c.out) : '');
   if (hid.length) h += `<h3>숨긴 얼굴 (어른 등)</h3>` + hid.map(row).join('');
   const side=$('#side'); side.innerHTML = h;
   side.querySelectorAll('[data-cat]').forEach(el=>el.onclick=()=>{cur={kind:'cat',key:el.dataset.cat};sel.clear();render();$('#main').scrollTop=0});
@@ -279,8 +296,7 @@ function renderSide(){
 
 function photoTags(p){
   const t=[];
-  if(p.closed) t.push(`<span class="b">눈 감음 ${p.closed}</span>`);
-  if(p.blurry) t.push(`<span class="b">흔들림</span>`);
+  if(p.blurry) t.push(`<span class="b">핀 나감</span>`);
   if(p.gsize>1) t.push(`<span>비슷한 컷 ${p.gsize}장</span>`);
   if(!p.ok) t.push(`<span class="b" title="${esc(p.err||'')}">읽기 실패</span>`);
   return t.join('');
@@ -291,20 +307,19 @@ function renderMain(){
   let head='', body='';
   if (cur.kind==='cat'){
     const desc = {
-      check:['확인 필요','비슷한 컷이 없는 한 장인데 눈을 감았거나 흔들렸어요. 그 순간이 이것뿐이라 일단 남겨뒀어요. 필요 없으면 빼주세요.'],
-      best:['베스트컷','비슷한 컷 중 눈 감은 아이가 가장 적고 가장 선명한 한 장이에요.'],
-      noface:['얼굴 없음','뒷모습, 작품, 교실 풍경처럼 얼굴이 안 보이는 사진이에요. 따로 모아서 내보내요.'],
-      dup:['비슷해서 뺀 컷','베스트컷에 밀려서 빠진 사진이에요. 내보내지 않아요. 살리고 싶은 사진은 골라서 "살리기"를 눌러주세요.'],
+      best:['베스트컷','비슷한 컷 중 주인공 핀이 제일 잘 맞은 한 장이에요. 두 번 클릭하면 비슷한 컷을 넘겨보면서 베스트를 바꿀 수 있어요.'],
+      check:['확인 필요 (핀 나감)','주인공 핀이 안 맞았는데 비슷한 컷이 없어서 일단 남겨둔 사진이에요. 필요 없으면 빼주세요.'],
+      noface:['아이 없음','뒷모습, 작품, 교실 풍경처럼 주인공 얼굴이 없는 사진이에요. 따로 모아서 내보내요.'],
+      out:['직접 뺀 사진','선생님이 뺀 사진이에요. 내보내지 않아요. 다시 넣으려면 골라서 "베스트로"를 눌러주세요.'],
     }[cur.key];
-    let ps = V.photos.filter(p => cur.key==='noface' ? (p.status!=='dup' && !p.faces.length) : p.status===cur.key);
-    if (cur.key==='dup') ps.sort((a,b)=>a.group-b.group);
+    const ps = V.photos.filter(p => cur.key==='noface' ? (kept(p) && !p.faces.some(f=>f.label)) : p.status===cur.key);
     head = `<div class="top"><h2>${desc[0]} <span style="color:var(--sub);font-weight:400">${ps.length}장</span></h2></div><div class="desc">${desc[1]}</div>`;
     tileList = ps.map(p=>({k:'p'+p.id, pid:p.id}));
     body = ps.map(p=>`<div class="tile photo" data-k="p${p.id}"><img loading="lazy" src="/thumb?id=${p.id}&s=360"><div class="tags">${photoTags(p)}</div></div>`).join('');
   } else {
     const c = V.clusters.find(x=>x.key===cur.key);
     const fs=[];
-    for(const p of V.photos){ if(p.status==='dup')continue; p.faces.forEach((f,fi)=>{ if(f.label===c.key) fs.push({p,f,fi}) }) }
+    for(const p of V.photos){ if(!kept(p))continue; p.faces.forEach((f,fi)=>{ if(f.label===c.key) fs.push({p,f,fi}) }) }
     fs.sort((a,b)=> (a.f.sure-b.f.sure) || (a.p.id-b.p.id));
     const unsure = fs.filter(x=>!x.f.sure).length;
     const roster = V.clusters.filter(x=>x.name && x.key!==c.key);
@@ -316,14 +331,14 @@ function renderMain(){
       <select id="mergeSel"><option value="">다른 아이와 합치기…</option>${V.clusters.filter(x=>x.key!==c.key&&!x.ignored).map(x=>`<option value="${esc(x.key)}">${esc(clusterName(x))}</option>`).join('')}</select>
       <button id="ignoreBtn">${c.ignored?'다시 보이기':'아이 아님 (숨기기)'}</button>
     </div>
-    <div class="desc">${unsure?`앞쪽 <b>${unsure}장</b>은 프로그램이 헷갈린 얼굴이에요. 다른 아이면 골라서 옮겨주세요. `:''}잘못 들어간 얼굴은 클릭해서 고른 뒤 아래 버튼으로 옮기거나, 왼쪽 아이에게 끌어다 놓으면 돼요. 두 번 클릭하면 크게 보여요.</div>`;
+    <div class="desc">${unsure?`앞쪽 <b>${unsure}장</b>은 얼굴이나 옷이 헷갈린 사진이에요. 다른 아이면 골라서 옮겨주세요. `:''}잘못 들어간 얼굴은 클릭해서 고른 뒤 아래 버튼으로 옮기거나, 왼쪽 아이에게 끌어다 놓으면 돼요. 두 번 클릭하면 크게 보여요.</div>`;
     tileList = fs.map(x=>({k:`f${x.p.id}_${x.fi}`, pid:x.p.id, fi:x.fi}));
     let lastSure=null;
     body = fs.map(x=>{
       let lab='';
-      if (lastSure!==x.f.sure){ lab = `<div class="sectionlabel">${x.f.sure?'확실한 얼굴':'헷갈린 얼굴 — 확인해 주세요'}</div>`; lastSure=x.f.sure; }
-      const tags = [!x.f.sure?'<span class="w">애매</span>':'', x.f.closed?'<span class="b">눈 감음</span>':'', x.p.faces.length>1?`<span>${x.p.faces.length}명</span>`:''].join('');
-      return lab+`<div class="tile" draggable="true" data-k="f${x.p.id}_${x.fi}"><img loading="lazy" src="/face?id=${x.p.id}&f=${x.fi}&s=240"><div class="tags">${tags}</div></div>`;
+      if (lastSure!==x.f.sure){ lab = `<div class="sectionlabel">${x.f.sure?'확실한 사진':'헷갈린 사진 — 확인해 주세요'}</div>`; lastSure=x.f.sure; }
+      const note = x.f.note ? `<span class="${x.f.note==='옷이 달라요'?'b':'w'}">${x.f.note}</span>` : (!x.f.sure?'<span class="w">애매</span>':'');
+      return lab+`<div class="tile" draggable="true" data-k="f${x.p.id}_${x.fi}"><img loading="lazy" src="/face?id=${x.p.id}&f=${x.fi}&s=240"><div class="tags">${note}</div></div>`;
     }).join('');
     if (unsure===0 || unsure===fs.length) body = body.replace(/<div class="sectionlabel">.*?<\/div>/,'');
   }
@@ -335,7 +350,7 @@ function renderMain(){
   });
   paintSel();
   if (cur.kind==='cluster'){
-    const save = async ()=>{ const c=V.clusters.find(x=>x.key===cur.key); const name=$('#nameIn').value.trim();
+    const save = async ()=>{ const name=$('#nameIn').value.trim();
       const exist = V.clusters.find(x=>x.key!==cur.key && x.name===name);
       await api('/api/op',{type:'rename',key:cur.key,name});
       if (exist){ cur={kind:'cluster',key:exist.key}; toast(`"${name}"(으)로 합쳤어요`) } else toast('이름을 저장했어요');
@@ -367,9 +382,8 @@ function renderActions(){
   bar.classList.remove('hidden');
   let h = `<span class="n">${sel.size}개 선택</span>`;
   if (cur.kind==='cat'){
-    if (cur.key!=='best') h+=`<button data-st="best" class="primary">${cur.key==='dup'?'살리기':'베스트로'}</button>`;
-    if (cur.key!=='check' && cur.key!=='dup') h+=`<button data-st="check">확인 필요로</button>`;
-    if (cur.key!=='dup') h+=`<button data-st="dup">빼기</button>`;
+    if (cur.key!=='best') h+=`<button data-st="best" class="primary">베스트로</button>`;
+    if (cur.key!=='out') h+=`<button data-st="out">빼기</button>`;
   } else {
     const others = V.clusters.filter(x=>x.key!==cur.key && !x.ignored);
     h += `<select id="moveSel"><option value="">다른 아이로 옮기기…</option>${others.map(x=>`<option value="${esc(x.key)}">${esc(clusterName(x))}</option>`).join('')}<option value="new">➕ 새 아이로 분리</option></select>`;
@@ -392,29 +406,44 @@ async function moveSel(target){
 }
 $('#zoom').oninput = e => document.documentElement.style.setProperty('--tile', e.target.value+'px');
 
-/* ---------------- 크게 보기 ---------------- */
-let lbIdx=-1;
-function openLightbox(i){ if(i<0)return; lbIdx=i; $('#lightbox').classList.remove('hidden'); drawLb(); }
+/* ---------------- 크게 보기 (비슷한 컷 넘겨보기) ---------------- */
+let lbIdx=-1, lbPid=null;
+function openLightbox(i){ if(i<0)return; lbIdx=i; lbPid=tileList[i].pid; $('#lightbox').classList.remove('hidden'); drawLb(); }
+function lbFrames(){ const p=V.photos[lbPid]; return V.groups[p.group] || [p.id]; }
 function drawLb(){
-  const t=tileList[lbIdx]; const p=V.photos[t.pid];
+  const p=V.photos[lbPid]; const frames=lbFrames(); const fi=frames.indexOf(p.id);
   $('#lbImg').src=`/full?id=${p.id}&boxes=1`;
-  const info=[p.rel]; if(p.closed)info.push(`눈 감음 ${p.closed}명`); if(p.blurry)info.push('흔들림'); if(p.gsize>1)info.push(`비슷한 컷 ${p.gsize}장 묶음`); if(!p.ok)info.push(`읽기 실패: ${p.err||''}`);
-  $('#lbInfo').textContent = `${lbIdx+1} / ${tileList.length} · ` + info.join(' · ');
-  let h=`<button id="lbPrev">← 이전</button>`;
-  if (cur.kind==='cat') h += `<button data-st="best">⭐ 베스트로</button><button data-st="check">확인 필요로</button><button data-st="dup">빼기</button>`;
-  h += `<button id="lbNext">다음 →</button><button id="lbClose">닫기 (Esc)</button>`;
-  $('#lbBar').innerHTML=h;
-  $('#lbPrev').onclick=()=>stepLb(-1); $('#lbNext').onclick=()=>stepLb(1); $('#lbClose').onclick=closeLb;
-  $('#lbBar').querySelectorAll('[data-st]').forEach(b=>b.onclick=async()=>{ await api('/api/op',{type:'set_status',ids:[p.id],status:b.dataset.st}); toast('바꿨어요'); V=await api('/api/view'); stepLb(1,true); });
+  const info=[p.rel]; if(p.blurry)info.push('핀 나감'); if(!p.ok)info.push(`읽기 실패: ${p.err||''}`);
+  $('#lbInfo').textContent = `${lbIdx+1} / ${tileList.length}번째 · ` + info.join(' · ');
+  const isBest = p.status==='best';
+  $('#lbBest').className = 'bestbtn' + (isBest?' on':'');
+  $('#lbBest').textContent = isBest ? '★ 베스트컷' : '☆ 이걸 베스트컷으로';
+  $('#lbStrip').innerHTML = frames.length>1 ? frames.map(id=>{const q=V.photos[id];
+      return `<img data-id="${id}" class="${id===p.id?'cur':''} ${q.status==='best'||q.status==='check'?'isbest':''}" src="/thumb?id=${id}&s=200" title="${esc(q.rel)}">`}).join('')
+    + `<span class="striphint">비슷한 컷 ${fi+1} / ${frames.length} · ← → 로 넘기기</span>` : '';
+  $('#lbStrip').querySelectorAll('img').forEach(im=>im.onclick=()=>{ lbPid=+im.dataset.id; drawLb(); });
+  $('#lbOut').classList.toggle('hidden', cur.kind!=='cat');
 }
-function stepLb(d, changed){ const n=lbIdx+d; if(n<0||n>=tileList.length){ if(changed){closeLb()} return;} lbIdx=n; drawLb(); }
+function stepFrame(d){ const fr=lbFrames(); const i=fr.indexOf(lbPid)+d; if(i<0||i>=fr.length){ stepItem(d); return; } lbPid=fr[i]; drawLb(); }
+function stepItem(d){ const n=lbIdx+d; if(n<0||n>=tileList.length)return; lbIdx=n; lbPid=tileList[n].pid; drawLb(); }
 function closeLb(){ $('#lightbox').classList.add('hidden'); refresh(true); }
+$('#lbClose').onclick = closeLb;
+$('#lbPrev').onclick = ()=>stepItem(-1);
+$('#lbNext').onclick = ()=>stepItem(1);
+$('#lbBest').onclick = async ()=>{
+  if (V.photos[lbPid].status==='best') return;
+  await api('/api/op',{type:'set_best',id:lbPid}); V=await api('/api/view'); toast('베스트컷을 바꿨어요'); drawLb();
+};
+$('#lbOut').onclick = async ()=>{ await api('/api/op',{type:'set_status',ids:[lbPid],status:'out'}); V=await api('/api/view'); toast('뺐어요'); drawLb(); };
 document.addEventListener('keydown', e=>{
   if ($('#lightbox').classList.contains('hidden')) {
     if (e.key==='Escape'){ sel.clear(); paintSel(); renderActions(); }
     return;
   }
-  if (e.key==='ArrowRight') stepLb(1); else if (e.key==='ArrowLeft') stepLb(-1); else if (e.key==='Escape') closeLb();
+  if (e.key==='ArrowRight') stepFrame(1); else if (e.key==='ArrowLeft') stepFrame(-1);
+  else if (e.key==='ArrowDown') stepItem(1); else if (e.key==='ArrowUp') stepItem(-1);
+  else if (e.key===' ') { e.preventDefault(); $('#lbBest').click(); }
+  else if (e.key==='Escape') closeLb();
 });
 
 /* ---------------- 내보내기 ---------------- */
@@ -425,7 +454,7 @@ $('#exportBtn').onclick = ()=>{
     <p class="lead">원본 폴더 옆에 정리된 폴더를 새로 만들어요. 원본은 그대로예요.</p>
     <div class="path set" style="margin-bottom:16px">${esc(out)}</div>
     <div class="hint" style="line-height:1.8">
-      1. 베스트컷 · 2. 확인 필요 · 3. 아이별 · 4. 얼굴 없음 폴더가 생겨요.<br>
+      1. 베스트컷 · 2. 확인 필요 · 3. 아이별 · 4. 아이 없음 폴더가 생겨요. 비슷해서 빠진 컷은 원본 폴더에만 있어요.<br>
       아이별 폴더는 같은 사진을 공간 차지 없이 연결해 둬요. 여러 아이가 나온 사진은 아이마다 다 들어가요.<br>
       ${unnamed?`<b style="color:var(--warn)">이름 안 붙인 아이가 ${unnamed}명 있어요.</b> "이름 미지정" 폴더로 나가고, 명단에는 저장되지 않아요.<br>`:''}
       이름 붙인 아이 얼굴은 <b>${esc(V.klass)}</b> 명단에 저장돼서 다음부터 자동으로 나눠져요.
