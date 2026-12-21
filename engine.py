@@ -36,6 +36,8 @@ BLINK_CLOSED = 0.55          # 눈 감음 판정 기준 (0~1)
 LOOKDOWN = 0.25              # 이 이상 아래를 보면 눈 감음으로 치지 않음
 COSUBJECT_SIZE = 0.65        # 주인공 얼굴의 이 비율 이상 크기면 같이 찍은 주인공 후보
 COSUBJECT_FOCUS = 0.45       # 그리고 초점이 주인공의 이 비율 이상이면 같이 찍은 주인공
+GROUP_MIN = 4                # 초점 맞은 얼굴이 이 수 이상이면 단체사진
+GROUP_SIZE = 0.40            # 단체사진에선 주인공 얼굴의 이 비율 이상이면 모두 주인공
 FACE_BLUR = 18.0             # 주인공 얼굴 선명도가 이보다 낮으면 핀 나감
 PHOTO_BLUR = 45.0            # 얼굴 없는 사진의 흔들림 기준
 TILT_OK = 3.0                # 이 각도(도) 이하면 수평 맞음
@@ -588,15 +590,22 @@ class Session:
         if not cands:
             return
         main = max(cands, key=lambda f: f["px"])
+        focused = [f for f in cands if f["fsharp"] >= main["fsharp"] * COSUBJECT_FOCUS]
+        # 단체사진: 초점 맞은 얼굴이 여럿이면 앞줄·뒷줄 크기 차이가 있어도 모두 주인공
+        group = [f for f in focused if f["px"] >= main["px"] * GROUP_SIZE]
+        is_group = len(group) >= GROUP_MIN
         for f in cands:
             if f is main:
                 f["subject"] = True
-            elif f["px"] >= main["px"] * COSUBJECT_SIZE and f["fsharp"] >= main["fsharp"] * COSUBJECT_FOCUS:
+            elif is_group and f in group:
+                f["subject"] = True
+            elif f["px"] >= main["px"] * COSUBJECT_SIZE and f in focused:
                 f["subject"] = True
 
     def _build(self):
         ph = self.photos
         for p in ph:
+            p["manual"] = []     # 선생님이 직접 아이에게 넣은 사진 (얼굴 없이)
             self._subjects(p)
             subs = [f for f in p["faces"] if f["subject"]]
             p["subs"] = len(subs)
@@ -801,7 +810,7 @@ class Session:
             "v": CACHE_VERSION,
             "klass": self.klass,
             "clusters": self.clusters,
-            "photos": {p["rel"]: {"status": p["status"],
+            "photos": {p["rel"]: {"status": p["status"], "manual": p.get("manual", []),
                                   "labels": [f["label"] for f in p["faces"]],
                                   "sure": [f["sure"] for f in p["faces"]]} for p in self.photos},
         }
@@ -828,6 +837,8 @@ class Session:
             if not s or len(s["labels"]) != len(p["faces"]):
                 continue
             p["status"] = s["status"]
+            p["manual"] = list(s.get("manual", []))
+            used.update(p["manual"])
             for f, l, su in zip(p["faces"], s["labels"], s["sure"]):
                 f["label"], f["sure"] = l, su
                 if l:
@@ -846,6 +857,8 @@ class Session:
             for p in self.photos:
                 if not kept(p):
                     continue
+                for k in p.get("manual", []):
+                    counts[k] = counts.get(k, 0) + 1
                 for fi, f in enumerate(p["faces"]):
                     k = f["label"]
                     if not k:
@@ -869,7 +882,7 @@ class Session:
             photos = [{"id": p["id"], "rel": p["rel"], "status": p["status"], "auto": p.get("auto_status"),
                        "group": p.get("group"), "gsize": p.get("group_size", 1), "blurry": p.get("blurry"),
                        "closed": p.get("closed", 0), "tilted": p.get("tilted"), "ok": p.get("ok", False),
-                       "err": p.get("err"), "noface": p.get("noface"),
+                       "err": p.get("err"), "noface": p.get("noface"), "manual": p.get("manual", []),
                        "faces": [{"box": [round(v, 4) for v in f["box"]], "label": f["label"], "sure": f["sure"],
                                   "subject": f.get("subject", False), "closed": f.get("closed", False),
                                   "note": f.get("cloth_note")}
@@ -891,15 +904,34 @@ class Session:
                     if self.photos[i]["status"] in ("best", "check", "dup"):
                         self.photos[i]["status"] = "dup"
                 p["status"] = "best"
-            elif t == "move_faces":   # [[pid, fi], ...] -> target key (None이면 '아이 아님')
+            elif t in ("move_faces", "assign_photos"):
                 target = o.get("target")
                 if target == "new":
                     n = 1 + max([int(k[2:]) for k in self.clusters if k.startswith("c:")] or [0])
                     target = "c:%d" % n
                     self.clusters[target] = {"name": None, "ignored": False, "known": False}
-                for pid, fi in o["faces"]:
-                    f = self.photos[pid]["faces"][fi]
-                    f["label"], f["sure"], f["cloth_note"] = target, True, None
+                if t == "move_faces":   # [[pid, fi, 원래묶음], ...]  fi == -1 이면 직접 넣은 사진
+                    for item in o["faces"]:
+                        pid, fi = item[0], item[1]
+                        p = self.photos[pid]
+                        if fi == -1:
+                            src = item[2] if len(item) > 2 else None
+                            if src in p["manual"]:
+                                p["manual"].remove(src)
+                            if target and target != AMB and target not in p["manual"]:
+                                p["manual"].append(target)
+                            continue
+                        f = p["faces"][fi]
+                        f["label"], f["sure"], f["cloth_note"] = target, True, None
+                else:   # 사진 정리 목록에서 아이에게 넣기
+                    for pid in o["ids"]:
+                        p = self.photos[pid]
+                        free = [f for f in p["faces"] if f.get("subject") and f["label"] in (None, AMB)]
+                        if free:
+                            f = max(free, key=lambda f: f["px"])
+                            f["label"], f["sure"], f["cloth_note"] = target, True, None
+                        elif target not in p["manual"] and not any(f["label"] == target for f in p["faces"]):
+                            p["manual"].append(target)
             elif t == "confirm":
                 for pid, fi in o["faces"]:
                     f = self.photos[pid]["faces"][fi]
@@ -922,6 +954,9 @@ class Session:
 
     def _merge(self, src, dst):
         for p in self.photos:
+            if src in p.get("manual", []):
+                p["manual"] = [dst if k == src else k for k in p["manual"]]
+                p["manual"] = list(dict.fromkeys(p["manual"]))
             for f in p["faces"]:
                 if f["label"] == src:
                     f["label"] = dst
@@ -944,7 +979,6 @@ class Session:
                         anon.setdefault(k, "이름 미지정 %d" % (len(anon) + 1))
             folder_of = dict(names, **anon)
 
-        dirs = {"best": "1. 베스트컷", "check": "2. 확인 필요", "kids": "3. 아이별", "noface": "4. 아이 없음"}
         os.makedirs(out_dir, exist_ok=True)
         used = {}
 
@@ -960,28 +994,28 @@ class Session:
         links = copies = 0
         progress.update(phase="export", done=0, total=len(kept), msg="내보내는 중")
         for i, p in enumerate(kept):
-            d = os.path.join(out_dir, dirs["best"] if p["status"] == "best" else dirs["check"])
-            os.makedirs(d, exist_ok=True)
-            main = os.path.join(d, uniq(d, os.path.basename(p["rel"])))
-            if not os.path.exists(main):
-                shutil.copy2(p["path"], main)
-                copies += 1
-            targets = []
-            labs = [f["label"] for f in p["faces"] if f["label"] in folder_of]
-            if not labs and p["noface"]:
-                targets.append(os.path.join(out_dir, dirs["noface"]))
-            for k in labs:
-                targets.append(os.path.join(out_dir, dirs["kids"], folder_of[k]))
-            for td in dict.fromkeys(targets):
+            labs = [f["label"] for f in p["faces"] if f["label"] in folder_of] + \
+                   [k for k in p.get("manual", []) if k in folder_of]
+            targets = [os.path.join(out_dir, folder_of[k]) for k in dict.fromkeys(labs)]
+            if not targets:
+                pending = any(f.get("subject") and f["label"] in (None, AMB) for f in p["faces"])
+                targets = [os.path.join(out_dir, "분류 안 됨" if pending else "아이 없음")]
+            first = None
+            for td in targets:
                 os.makedirs(td, exist_ok=True)
                 dst = os.path.join(td, uniq(td, os.path.basename(p["rel"])))
                 if os.path.exists(dst):
                     continue
+                if first is None:   # 첫 폴더에만 실제 복사 (원본은 그대로)
+                    shutil.copy2(p["path"], dst)
+                    copies += 1
+                    first = dst
+                    continue
                 try:
-                    os.link(main, dst)   # 하드링크: 용량 추가 없음
+                    os.link(first, dst)   # 나머지 아이 폴더는 하드링크: 용량 추가 없음
                     links += 1
                 except OSError:
-                    shutil.copy2(main, dst)
+                    shutil.copy2(first, dst)
                     copies += 1
             progress["done"] = i + 1
 
